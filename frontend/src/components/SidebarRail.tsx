@@ -15,10 +15,12 @@ interface SidebarRailProps {
 }
 
 const NAV_ITEMS = [
-  { id: 'overview-row', label: 'Overview & Map', short: 'Map' },
+  { id: 'overview-row', label: 'Overview & Heatmap', short: 'Map' },
   { id: 'metrics-row', label: 'Environment & Trend', short: 'Trend' },
   { id: 'forecast-row', label: 'Forecast & Watchlist', short: 'Watch' },
   { id: 'ml-forecast', label: 'ML 48h Forecast', short: 'ML' },
+  { id: 'historical-analytics', label: 'Historical Analytics', short: 'History' },
+  { id: 'alerts-panel', label: 'Alerts & Thresholds', short: 'Alerts' },
   { id: 'captains-briefing', label: "AI Captain's Briefing", short: 'Brief' },
   { id: 'practice-windows', label: 'Practice Windows', short: 'Slots' },
 ];
@@ -53,6 +55,19 @@ function NavIcon({ id }: { id: string }) {
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
           <path d="M3 17l5-5 4 3 6-8 3 2" />
           <path d="M16 7h5v5" />
+        </svg>
+      );
+    case 'historical-analytics':
+      return (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+          <path d="M4 20V10M10 20V4M16 20v-7M22 20v-4" />
+        </svg>
+      );
+    case 'alerts-panel':
+      return (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+          <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
         </svg>
       );
     case 'captains-briefing':

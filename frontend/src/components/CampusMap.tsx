@@ -1,13 +1,16 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import type { ThemeMode } from '../hooks/useTheme';
-import type { AqiCategory, GroundEvaluation } from '../types/dashboard';
+import { fetchHeatmap } from '../lib/api';
+import { formatTimestamp } from '../lib/aqi';
+import type { AqiCategory, DataMode, GroundEvaluation, HeatmapResponse } from '../types/dashboard';
 
 interface CampusMapProps {
   grounds: GroundEvaluation[];
   selectedGroundId: string;
   onSelectGround: (groundId: string) => void;
   theme: ThemeMode;
+  mode: DataMode;
 }
 
 function getPinBackground(category: AqiCategory | 'Unavailable', outdated: boolean): string {
@@ -30,17 +33,39 @@ function getPinBackground(category: AqiCategory | 'Unavailable', outdated: boole
   }
 }
 
-export function CampusMap({ grounds, selectedGroundId, onSelectGround, theme }: CampusMapProps) {
+export function CampusMap({
+  grounds,
+  selectedGroundId,
+  onSelectGround,
+  theme,
+  mode,
+}: CampusMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const layerGroupRef = useRef<L.LayerGroup | null>(null);
+  const [heatmapEnabled, setHeatmapEnabled] = useState<boolean>(true);
+  const [heatmapData, setHeatmapData] = useState<HeatmapResponse | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchHeatmap(mode)
+      .then((res) => {
+        if (active) setHeatmapData(res);
+      })
+      .catch(() => {
+        if (active) setHeatmapData(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [mode]);
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return;
 
     const map = L.map(containerRef.current, {
-      center: [28.625, 77.24],
+      center: [28.625, 77.22],
       zoom: 11,
       scrollWheelZoom: false,
       zoomControl: false,
@@ -84,6 +109,43 @@ export function CampusMap({ grounds, selectedGroundId, onSelectGround, theme }: 
 
     layerGroup.clearLayers();
     const boundsPoints: L.LatLngExpression[] = [];
+
+    // Plot discrete spatial AQI intensity circles around actually available coordinates (never fabricating continuous surfaces).
+    if (heatmapEnabled && heatmapData) {
+      for (const pt of heatmapData.points) {
+        const latLng: L.LatLngExpression = [pt.coordinates.lat, pt.coordinates.lon];
+        boundsPoints.push(latLng);
+        const color = getPinBackground(pt.category, pt.aqi === null);
+        const radiusMeters = pt.kind === 'campus_ground' ? 2400 : 2800;
+
+        const halo = L.circle(latLng, {
+          radius: radiusMeters,
+          color,
+          weight: 1,
+          opacity: 0.45,
+          fillColor: color,
+          fillOpacity: 0.22,
+        }).addTo(layerGroup);
+
+        halo.bindPopup(
+          `<strong>${pt.name}</strong> (${pt.area})<br/>AQI: <strong>${pt.aqi ?? 'N/A'}</strong> (${pt.category})<br/>PM2.5: ${pt.pm25 ?? 'N/A'} µg/m³ · PM10: ${pt.pm10 ?? 'N/A'} µg/m³<br/>Standard: ${pt.aqiStandardLabel}<br/>Source: ${pt.observationTypeLabel}<br/>Time: ${formatTimestamp(pt.reportedAt)}`,
+        );
+
+        if (pt.kind === 'ncr_reference') {
+          const refIcon = L.divIcon({
+            className: 'custom-ncr-marker',
+            html: `<div class="aqi-map-pin" style="background:${color};opacity:0.9;font-size:10px;padding:3px 6px;">${pt.aqi ?? 'N/A'}</div>`,
+            iconSize: [42, 22],
+            iconAnchor: [21, 11],
+          });
+          L.marker(latLng, { icon: refIcon })
+            .bindPopup(
+              `<strong>${pt.name}</strong> (${pt.area})<br/>AQI: <strong>${pt.aqi ?? 'N/A'}</strong> (${pt.category})<br/>PM2.5: ${pt.pm25 ?? 'N/A'} µg/m³ · PM10: ${pt.pm10 ?? 'N/A'} µg/m³<br/>Type: ${pt.observationTypeLabel}<br/>Updated: ${formatTimestamp(pt.reportedAt)}`,
+            )
+            .addTo(layerGroup);
+        }
+      }
+    }
 
     for (const item of grounds) {
       const isSelected = item.ground.groundId === selectedGroundId;
@@ -130,7 +192,7 @@ export function CampusMap({ grounds, selectedGroundId, onSelectGround, theme }: 
       const groundMarker = L.marker(groundLatLng, { icon: groundIcon }).addTo(layerGroup);
       groundMarker.on('click', () => onSelectGround(item.ground.groundId));
       groundMarker.bindPopup(
-        `<strong>${item.ground.name}</strong><br/>${item.ground.campusZone}<br/>AQI: <strong>${aqiDisplay}</strong> (${item.current.category})<br/>Distance: ${item.distanceKm.toFixed(1)} km (${item.proximity})<br/>Freshness: ${item.freshness.label}`,
+        `<strong>${item.ground.name}</strong><br/>${item.ground.campusZone}<br/>AQI: <strong>${aqiDisplay}</strong> (${item.current.category})<br/>Standard: ${item.current.aqiStandardLabel}<br/>PM2.5: ${item.current.pm25 ?? 'N/A'} µg/m³ · PM10: ${item.current.pm10 ?? 'N/A'} µg/m³<br/>Data type: ${item.current.observationTypeLabel}<br/>Distance: ${item.distanceKm.toFixed(1)} km (${item.proximity}) · ${item.freshness.label}`,
       );
 
       const stationIcon = L.divIcon({
@@ -142,85 +204,122 @@ export function CampusMap({ grounds, selectedGroundId, onSelectGround, theme }: 
 
       const stationMarker = L.marker(stationLatLng, { icon: stationIcon }).addTo(layerGroup);
       stationMarker.bindPopup(
-        `<strong>${item.station.name}</strong><br/>Air-Quality Station<br/>${item.distanceKm.toFixed(1)} km from ${item.ground.name}<br/>Freshness: ${item.freshness.label}`,
+        `<strong>${item.station.name}</strong><br/>${item.current.observationTypeLabel}<br/>${item.distanceKm.toFixed(1)} km from ${item.ground.name}<br/>Freshness: ${item.freshness.label}`,
       );
     }
 
     if (boundsPoints.length > 0) {
-      map.fitBounds(L.latLngBounds(boundsPoints), { padding: [36, 36], maxZoom: 12 });
+      map.fitBounds(L.latLngBounds(boundsPoints), { padding: [32, 32], maxZoom: 12 });
     }
-  }, [grounds, selectedGroundId, onSelectGround]);
+  }, [grounds, selectedGroundId, onSelectGround, heatmapEnabled, heatmapData]);
 
   return (
     <section
       id="campus-map-section"
-      aria-label="Delhi NCR cricket ground and monitoring station map"
+      aria-label="Delhi NCR campus and regional AQI heatmap"
       className="dash-card relative overflow-hidden"
     >
-      <div className="pointer-events-none absolute left-3 top-3 z-[400] flex max-w-[calc(100%-24px)] flex-wrap items-center gap-1.5">
-        {grounds.map((item) => {
-          const active = item.ground.groundId === selectedGroundId;
-          return (
-            <button
-              key={item.ground.groundId}
-              type="button"
-              aria-pressed={active}
-              onClick={() => onSelectGround(item.ground.groundId)}
-              className={`pointer-events-auto min-h-[36px] rounded-lg border px-2.5 text-xs font-semibold backdrop-blur-sm transition-colors ${
-                active ? 'btn-primary border-transparent' : ''
-              }`}
-              style={
-                active
-                  ? undefined
-                  : {
-                      backgroundColor: 'rgba(22, 24, 29, 0.88)',
-                      borderColor: 'var(--border-strong)',
-                      color: '#f3f4f6',
-                    }
-              }
-            >
-              {item.ground.name.replace(' Cricket Oval', '').replace(' Practice Ground', '')}
-            </button>
-          );
-        })}
+      <div className="pointer-events-none absolute left-3 right-3 top-3 z-[400] flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {grounds.map((item) => {
+            const active = item.ground.groundId === selectedGroundId;
+            return (
+              <button
+                key={item.ground.groundId}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onSelectGround(item.ground.groundId)}
+                className={`pointer-events-auto min-h-[36px] rounded-lg border px-2.5 text-xs font-semibold backdrop-blur-sm transition-colors ${
+                  active ? 'btn-primary border-transparent' : ''
+                }`}
+                style={
+                  active
+                    ? undefined
+                    : {
+                        backgroundColor: 'rgba(22, 24, 29, 0.88)',
+                        borderColor: 'var(--border-strong)',
+                        color: '#f3f4f6',
+                      }
+                }
+              >
+                {item.ground.name.replace(' Cricket Oval', '').replace(' Practice Ground', '')}
+              </button>
+            );
+          })}
+        </div>
+
+        <button
+          type="button"
+          aria-pressed={heatmapEnabled}
+          onClick={() => setHeatmapEnabled((prev) => !prev)}
+          className={`pointer-events-auto min-h-[36px] rounded-lg border px-3 text-xs font-semibold backdrop-blur-sm ${
+            heatmapEnabled ? 'btn-primary border-transparent' : ''
+          }`}
+          style={
+            heatmapEnabled
+              ? undefined
+              : {
+                  backgroundColor: 'rgba(22, 24, 29, 0.88)',
+                  borderColor: 'var(--border-strong)',
+                  color: '#f3f4f6',
+                }
+          }
+        >
+          {heatmapEnabled ? 'AQI Heatmap: ON' : 'AQI Heatmap: OFF'}
+        </button>
       </div>
 
       <div
         ref={containerRef}
         role="region"
-        aria-label="Interactive map plotting Delhi NCR cricket grounds with AQI pins and linked air-quality stations"
+        aria-label="Interactive map plotting Delhi NCR cricket grounds, AQI heatmap halos, and linked reference points"
         className="h-[310px] w-full sm:h-[340px]"
       />
 
       <div
-        className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-xs"
+        className="space-y-1.5 border-t px-4 py-2.5 text-xs"
         style={{
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-default)',
           color: 'var(--ink-secondary)',
         }}
       >
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="font-mono-tabular rounded px-1.5 py-0.5 text-[10px] font-bold text-white" style={{ backgroundColor: '#c2410c' }}>
-              AQI
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#15803d' }} />
+              0-50
             </span>
-            Ground pin
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="font-mono-tabular inline-flex h-4 w-4 items-center justify-center rounded text-[10px] font-bold text-white" style={{ backgroundColor: '#2563eb' }}>
-              S
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#4d7c0f' }} />
+              51-100
             </span>
-            Fresh station
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="font-mono-tabular inline-flex h-4 w-4 items-center justify-center rounded text-[10px] font-bold text-white" style={{ backgroundColor: '#b91c1c' }}>
-              !
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#a16207' }} />
+              101-200
             </span>
-            Outdated station
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#c2410c' }} />
+              201-300
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#b91c1c' }} />
+              301-400
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: '#86198f' }} />
+              401+
+            </span>
+          </div>
+          <span className="font-mono-tabular text-[11px]">
+            {heatmapData ? `${heatmapData.points.length} measured points` : 'Click pins for details'}
           </span>
         </div>
-        <span className="font-mono-tabular text-[11px]">Click any pin to focus ground</span>
+        {heatmapData && (
+          <p className="text-[11px]" style={{ color: 'var(--ink-secondary)' }}>
+            {heatmapData.spatialCoverageNote}
+          </p>
+        )}
       </div>
     </section>
   );

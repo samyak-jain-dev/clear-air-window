@@ -3,6 +3,7 @@ import type {
   ConfidenceLevel,
   HourlyAirQualityPoint,
   MlBacktestPoint,
+  MlBaselineComparison,
   MlFeatureWeight,
   MlForecastPoint,
   MlForecastResult,
@@ -17,6 +18,7 @@ export interface TrainAndForecastInput {
   stationName: string;
   isDemo: boolean;
   source: string;
+  observationTypeLabel?: string;
   historyHourly: HourlyAirQualityPoint[];
   upstreamForecastHourly: HourlyAirQualityPoint[];
   horizonHours: 24 | 48;
@@ -25,9 +27,9 @@ export interface TrainAndForecastInput {
 
 const MIN_REQUIRED_HOURS = 36;
 const MAX_LAG = 24;
-const RIDGE_LAMBDA = 2.0;
+const RIDGE_LAMBDA = 2.5;
 
-const FEATURE_NAMES = [
+const BASE_FEATURE_NAMES = [
   'Lag 1h AQI',
   'Lag 2h AQI',
   'Lag 3h AQI',
@@ -39,11 +41,22 @@ const FEATURE_NAMES = [
   'Diurnal Cos(hour)',
 ] as const;
 
+const WEATHER_FEATURE_NAMES = [
+  'Lag 1h PM2.5',
+  'Temperature (°C)',
+  'Humidity (%)',
+  'Wind Speed (km/h)',
+] as const;
+
 interface CleanPoint {
   ms: number;
   timestamp: string;
   hour: number;
   aqi: number;
+  pm25: number | null;
+  temperatureC: number | null;
+  humidityPercent: number | null;
+  windSpeedKmh: number | null;
 }
 
 function extractLocalHour(iso: string): number {
@@ -58,11 +71,11 @@ function formatIstIso(epochMs: number): string {
   return `${ist.toISOString().slice(0, 16)}:00+05:30`;
 }
 
-// Clean, sort, deduplicate, and lightly interpolate single-hour gaps without inventing missing multi-day data.
 function prepareHistoricalSeries(raw: HourlyAirQualityPoint[]): CleanPoint[] {
   const deduped = new Map<number, CleanPoint>();
 
   for (const point of raw) {
+    if (point.isForecast) continue;
     const ms = Date.parse(point.timestamp);
     if (Number.isNaN(ms)) continue;
     if (typeof point.aqi !== 'number' || !Number.isFinite(point.aqi)) continue;
@@ -71,13 +84,47 @@ function prepareHistoricalSeries(raw: HourlyAirQualityPoint[]): CleanPoint[] {
       timestamp: point.timestamp,
       hour: extractLocalHour(point.timestamp),
       aqi: point.aqi,
+      pm25: typeof point.pm25 === 'number' && Number.isFinite(point.pm25) ? point.pm25 : null,
+      temperatureC:
+        typeof point.temperatureC === 'number' && Number.isFinite(point.temperatureC)
+          ? point.temperatureC
+          : null,
+      humidityPercent:
+        typeof point.humidityPercent === 'number' && Number.isFinite(point.humidityPercent)
+          ? point.humidityPercent
+          : null,
+      windSpeedKmh:
+        typeof point.windSpeedKmh === 'number' && Number.isFinite(point.windSpeedKmh)
+          ? point.windSpeedKmh
+          : null,
     });
   }
 
   return Array.from(deduped.values()).sort((a, b) => a.ms - b.ms);
 }
 
-function buildFeatureVector(values: number[], idx: number, targetHour: number): number[] {
+function hasSufficientWeatherCoverage(points: CleanPoint[]): boolean {
+  const complete = points.filter(
+    (p) =>
+      p.pm25 !== null &&
+      p.temperatureC !== null &&
+      p.humidityPercent !== null &&
+      p.windSpeedKmh !== null,
+  ).length;
+  return points.length > 0 && complete / points.length >= 0.7;
+}
+
+function buildFeatureVector(
+  values: number[],
+  idx: number,
+  targetHour: number,
+  weatherCtx?: {
+    pm25Lag1: number;
+    temperatureC: number;
+    humidityPercent: number;
+    windSpeedKmh: number;
+  },
+): number[] {
   const lag1 = values[idx - 1];
   const lag2 = values[idx - 2];
   const lag3 = values[idx - 3];
@@ -91,7 +138,7 @@ function buildFeatureVector(values: number[], idx: number, targetHour: number): 
   const momentum3 = lag1 - values[idx - 4];
   const angle = (2 * Math.PI * targetHour) / 24;
 
-  return [
+  const base = [
     lag1,
     lag2,
     lag3,
@@ -102,9 +149,17 @@ function buildFeatureVector(values: number[], idx: number, targetHour: number): 
     Math.sin(angle),
     Math.cos(angle),
   ];
+
+  if (!weatherCtx) return base;
+  return [
+    ...base,
+    weatherCtx.pm25Lag1,
+    weatherCtx.temperatureC,
+    weatherCtx.humidityPercent,
+    weatherCtx.windSpeedKmh,
+  ];
 }
 
-// Standardize features so Ridge regularization penalizes lag and cyclical weights uniformly.
 interface Scaler {
   means: number[];
   stds: number[];
@@ -143,7 +198,6 @@ function transformWithBias(features: number[], scaler: Scaler): number[] {
   return scaled;
 }
 
-// Gaussian elimination with partial pivoting for small (10x10) Ridge normal equations.
 function solveLinearSystem(matrix: number[][], rhs: number[]): number[] {
   const n = rhs.length;
   const aug = matrix.map((row, i) => [...row, rhs[i]]);
@@ -162,8 +216,7 @@ function solveLinearSystem(matrix: number[][], rhs: number[]): number[] {
       aug[pivotRow] = tmp;
     }
 
-    const pivot = aug[col][col];
-    if (Math.abs(pivot) < 1e-10) {
+    if (Math.abs(aug[col][col]) < 1e-10) {
       aug[col][col] = 1e-10;
     }
 
@@ -210,7 +263,6 @@ function fitRidgeModel(
     }
   }
 
-  // Regularize feature weights (j >= 1) while leaving intercept (j = 0) unpenalized.
   for (let j = 1; j < cols; j += 1) {
     xtx[j][j] += lambda;
   }
@@ -229,6 +281,23 @@ function predictSingle(
     sum += x[j] * model.weights[j];
   }
   return Math.max(0, Math.min(500, sum));
+}
+
+function computeMaeRmse(pairs: Array<{ actual: number; predicted: number }>): {
+  mae: number;
+  rmse: number;
+} {
+  let absSum = 0;
+  let sqSum = 0;
+  for (const p of pairs) {
+    const err = p.predicted - p.actual;
+    absSum += Math.abs(err);
+    sqSum += err * err;
+  }
+  return {
+    mae: Math.round((absSum / pairs.length) * 10) / 10,
+    rmse: Math.round(Math.sqrt(sqSum / pairs.length) * 10) / 10,
+  };
 }
 
 function computeErrorMetrics(backtest: MlBacktestPoint[]): MlModelErrorMetrics {
@@ -270,11 +339,15 @@ function computeErrorMetrics(backtest: MlBacktestPoint[]): MlModelErrorMetrics {
   };
 }
 
+function pctImprovement(baselineErr: number, modelErr: number): number {
+  if (baselineErr <= 1e-6) return 0;
+  return Math.round(((baselineErr - modelErr) / baselineErr) * 1000) / 10;
+}
+
 function confidenceFromHorizon(
   horizonHour: number,
   mapePercent: number,
 ): { percent: number; level: ConfidenceLevel } {
-  // Decay confidence smoothly with forecast horizon and empirical validation error.
   const baseFromAccuracy = Math.max(48, Math.min(94, 96 - mapePercent * 0.9));
   const horizonDecay = horizonHour * 0.72;
   const percent = Math.round(Math.max(30, Math.min(95, baseFromAccuracy - horizonDecay)));
@@ -295,7 +368,6 @@ function findBestDaytimeWindow(
     const first = slice[i];
     const second = slice[i + 1];
     const startHour = extractLocalHour(first.timestamp);
-    // Only evaluate practical daylight/evening cricket practice hours (06:00 to 19:00 IST).
     if (startHour < 6 || startHour > 18) continue;
 
     const avgAqi = Math.round((first.predictedAqi + second.predictedAqi) / 2);
@@ -320,6 +392,9 @@ function findBestDaytimeWindow(
 
 export function trainAndForecastAqi(input: TrainAndForecastInput): MlForecastResult {
   const cleanHistory = prepareHistoricalSeries(input.historyHourly);
+  const observationTypeLabel =
+    input.observationTypeLabel ??
+    (input.isDemo ? 'Simulated Demo History' : 'Model-Based Historical Archive (Open-Meteo)');
 
   if (cleanHistory.length < MIN_REQUIRED_HOURS) {
     return {
@@ -331,36 +406,57 @@ export function trainAndForecastAqi(input: TrainAndForecastInput): MlForecastRes
       stationName: input.stationName,
       isDemo: input.isDemo,
       source: input.source,
+      observationTypeLabel,
       trainedAt: input.nowIso,
       horizonHours: input.horizonHours,
       model: {
-        name: 'Ridge Autoregressive Diurnal Model (AR-24 + Fourier)',
-        algorithm: 'L2-Regularized OLS with 1h-24h lags, 6h rolling mean, 3h momentum, and diurnal sin/cos',
+        name: 'Ridge Autoregressive Diurnal Model (AR-24 + Weather)',
+        algorithm: 'L2-Regularized OLS evaluated against Persistence & 24h Seasonal Naive baselines',
+        usesWeatherFeatures: false,
         trainedSamples: 0,
         validationSamples: 0,
         regularizationLambda: RIDGE_LAMBDA,
         topFeatures: [],
       },
       metrics: null,
+      baselines: [],
       backtest: [],
       forecast: [],
       bestWindows: [],
     };
   }
 
+  const useWeather = hasSufficientWeatherCoverage(cleanHistory);
+  const featureNames = useWeather
+    ? [...BASE_FEATURE_NAMES, ...WEATHER_FEATURE_NAMES]
+    : [...BASE_FEATURE_NAMES];
+
   const aqiSeries = cleanHistory.map((p) => p.aqi);
   const allFeatures: number[][] = [];
   const allTargets: number[] = [];
   const samplePoints: CleanPoint[] = [];
+  const sampleIndices: number[] = [];
 
   for (let i = MAX_LAG; i < cleanHistory.length; i += 1) {
-    allFeatures.push(buildFeatureVector(aqiSeries, i, cleanHistory[i].hour));
-    allTargets.push(cleanHistory[i].aqi);
-    samplePoints.push(cleanHistory[i]);
+    const pt = cleanHistory[i];
+    const prev = cleanHistory[i - 1];
+    const weatherCtx = useWeather
+      ? {
+          pm25Lag1: prev.pm25 ?? Math.round(prev.aqi * 0.56),
+          temperatureC: pt.temperatureC ?? prev.temperatureC ?? 18,
+          humidityPercent: pt.humidityPercent ?? prev.humidityPercent ?? 60,
+          windSpeedKmh: pt.windSpeedKmh ?? prev.windSpeedKmh ?? 5,
+        }
+      : undefined;
+
+    allFeatures.push(buildFeatureVector(aqiSeries, i, pt.hour, weatherCtx));
+    allTargets.push(pt.aqi);
+    samplePoints.push(pt);
+    sampleIndices.push(i);
   }
 
   const totalSamples = allFeatures.length;
-  const valSize = Math.min(36, Math.max(8, Math.floor(totalSamples * 0.25)));
+  const valSize = Math.min(48, Math.max(12, Math.floor(totalSamples * 0.25)));
   const trainEnd = totalSamples - valSize;
 
   const trainX = allFeatures.slice(0, trainEnd);
@@ -368,53 +464,99 @@ export function trainAndForecastAqi(input: TrainAndForecastInput): MlForecastRes
   const valX = allFeatures.slice(trainEnd);
   const valY = allTargets.slice(trainEnd);
   const valPoints = samplePoints.slice(trainEnd);
+  const valIndices = sampleIndices.slice(trainEnd);
 
   const validationModel = fitRidgeModel(trainX, trainY, RIDGE_LAMBDA);
+  const persistencePairs: Array<{ actual: number; predicted: number }> = [];
+  const seasonal24Pairs: Array<{ actual: number; predicted: number }> = [];
+
   const backtest: MlBacktestPoint[] = valX.map((features, i) => {
     const predicted = Math.round(predictSingle(features, validationModel));
     const actual = Math.round(valY[i]);
+    const histIdx = valIndices[i];
+    const persistencePred = Math.round(aqiSeries[histIdx - 1]);
+    const seasonal24Pred = Math.round(aqiSeries[histIdx - 24]);
+
+    persistencePairs.push({ actual, predicted: persistencePred });
+    seasonal24Pairs.push({ actual, predicted: seasonal24Pred });
+
     return {
       timestamp: valPoints[i].timestamp,
       actualAqi: actual,
       predictedAqi: predicted,
+      baselinePersistenceAqi: persistencePred,
       error: predicted - actual,
     };
   });
 
   const metrics = computeErrorMetrics(backtest);
+  const persErr = computeMaeRmse(persistencePairs);
+  const seasErr = computeMaeRmse(seasonal24Pairs);
 
-  // Refit on all available historical observations for the forward 24-48h projection.
+  const baselines: MlBaselineComparison[] = [
+    {
+      baselineName: 'Persistence Baseline (t-1h)',
+      mae: persErr.mae,
+      rmse: persErr.rmse,
+      maeImprovementPercent: pctImprovement(persErr.mae, metrics.mae),
+      rmseImprovementPercent: pctImprovement(persErr.rmse, metrics.rmse),
+    },
+    {
+      baselineName: 'Seasonal Naive Baseline (t-24h)',
+      mae: seasErr.mae,
+      rmse: seasErr.rmse,
+      maeImprovementPercent: pctImprovement(seasErr.mae, metrics.mae),
+      rmseImprovementPercent: pctImprovement(seasErr.rmse, metrics.rmse),
+    },
+  ];
+
+  // Refit on all historical observations for the forward 24-48h projection.
   const fullModel = fitRidgeModel(allFeatures, allTargets, RIDGE_LAMBDA);
 
-  const topFeatures: MlFeatureWeight[] = FEATURE_NAMES.map((feature, idx) => ({
-    feature,
-    weight: Math.round(fullModel.weights[idx + 1] * 100) / 100,
-  }))
+  const topFeatures: MlFeatureWeight[] = featureNames
+    .map((feature, idx) => ({
+      feature,
+      weight: Math.round(fullModel.weights[idx + 1] * 100) / 100,
+    }))
     .sort((a, b) => Math.abs(b.weight) - Math.abs(a.weight))
-    .slice(0, 5);
+    .slice(0, 6);
 
-  const upstreamByEpoch = new Map<number, number>();
+  const upstreamByEpoch = new Map<number, HourlyAirQualityPoint>();
   for (const pt of input.upstreamForecastHourly) {
     const ms = Date.parse(pt.timestamp);
-    if (!Number.isNaN(ms) && typeof pt.aqi === 'number' && Number.isFinite(pt.aqi)) {
-      upstreamByEpoch.set(ms, Math.round(pt.aqi));
+    if (!Number.isNaN(ms)) {
+      upstreamByEpoch.set(ms, pt);
     }
   }
 
   const rollingValues = [...aqiSeries];
-  const lastMs = cleanHistory[cleanHistory.length - 1].ms;
+  const lastClean = cleanHistory[cleanHistory.length - 1];
+  const lastMs = lastClean.ms;
   const forecast: MlForecastPoint[] = [];
 
   for (let step = 1; step <= input.horizonHours; step += 1) {
     const nextMs = lastMs + step * 3600_000;
     const nextIso = formatIstIso(nextMs);
     const nextHour = extractLocalHour(nextIso);
-    const features = buildFeatureVector(rollingValues, rollingValues.length, nextHour);
+    const upstreamPt = upstreamByEpoch.get(nextMs);
+
+    const weatherCtx = useWeather
+      ? {
+          pm25Lag1:
+            upstreamPt?.pm25 ??
+            lastClean.pm25 ??
+            Math.round(rollingValues[rollingValues.length - 1] * 0.56),
+          temperatureC: upstreamPt?.temperatureC ?? lastClean.temperatureC ?? 18,
+          humidityPercent: upstreamPt?.humidityPercent ?? lastClean.humidityPercent ?? 60,
+          windSpeedKmh: upstreamPt?.windSpeedKmh ?? lastClean.windSpeedKmh ?? 5,
+        }
+      : undefined;
+
+    const features = buildFeatureVector(rollingValues, rollingValues.length, nextHour, weatherCtx);
     const predictedFloat = predictSingle(features, fullModel);
     const predictedAqi = Math.round(predictedFloat);
     rollingValues.push(predictedFloat);
 
-    // 90% prediction interval widens with square-root random-walk growth across horizon steps.
     const halfWidth = Math.round(1.645 * metrics.residualStd * Math.sqrt(1 + 0.055 * step));
     const lowerBound = Math.max(0, predictedAqi - halfWidth);
     const upperBound = Math.min(500, predictedAqi + halfWidth);
@@ -429,7 +571,10 @@ export function trainAndForecastAqi(input: TrainAndForecastInput): MlForecastRes
       category: classifyAqi(predictedAqi),
       confidencePercent: conf.percent,
       confidenceLevel: conf.level,
-      upstreamForecastAqi: upstreamByEpoch.get(nextMs) ?? null,
+      upstreamForecastAqi:
+        typeof upstreamPt?.aqi === 'number' && Number.isFinite(upstreamPt.aqi)
+          ? Math.round(upstreamPt.aqi)
+          : null,
     });
   }
 
@@ -449,17 +594,24 @@ export function trainAndForecastAqi(input: TrainAndForecastInput): MlForecastRes
     stationName: input.stationName,
     isDemo: input.isDemo,
     source: input.source,
+    observationTypeLabel,
     trainedAt: input.nowIso,
     horizonHours: input.horizonHours,
     model: {
-      name: 'Ridge Autoregressive Diurnal Model (AR-24 + Fourier)',
-      algorithm: 'L2-Regularized OLS with 1h-24h lags, 6h rolling mean, 3h momentum, and diurnal sin/cos',
+      name: useWeather
+        ? 'Ridge AR-24 + Weather & Diurnal Fourier'
+        : 'Ridge Autoregressive Diurnal Model (AR-24 + Fourier)',
+      algorithm: useWeather
+        ? 'L2-Regularized OLS with 1h-24h AQI lags, PM2.5, temp, humidity, wind, and diurnal sin/cos'
+        : 'L2-Regularized OLS with 1h-24h AQI lags, 6h rolling mean, 3h momentum, and diurnal sin/cos',
+      usesWeatherFeatures: useWeather,
       trainedSamples: trainX.length,
       validationSamples: valX.length,
       regularizationLambda: RIDGE_LAMBDA,
       topFeatures,
     },
     metrics,
+    baselines,
     backtest,
     forecast,
     bestWindows,

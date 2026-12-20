@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { AiCaptainsBriefing } from './components/AiCaptainsBriefing';
+import { AlertsPanel } from './components/AlertsPanel';
 import { CampusMap } from './components/CampusMap';
 import { EnvironmentalDataCard } from './components/EnvironmentalDataCard';
 import { ForecastHeatmap } from './components/ForecastHeatmap';
 import { GroundsWatchlist } from './components/GroundsWatchlist';
 import { Header } from './components/Header';
 import { HealthTipsCard } from './components/HealthTipsCard';
+import { HistoricalAnalyticsPanel } from './components/HistoricalAnalyticsPanel';
 import { LiveAqiCard } from './components/LiveAqiCard';
 import { MlForecastPanel } from './components/MlForecastPanel';
 import { SafetyBanner } from './components/SafetyBanner';
@@ -131,6 +133,7 @@ export function App() {
                     selectedGroundId={selectedGround.ground.groundId}
                     onSelectGround={setSelectedGroundId}
                     theme={theme}
+                    mode={mode}
                   />
                 </div>
                 <div className="lg:col-span-4">
@@ -180,6 +183,10 @@ export function App() {
                 groundName={selectedGround.ground.name}
                 mode={mode}
               />
+
+              <HistoricalAnalyticsPanel mode={mode} />
+
+              <AlertsPanel refreshSignal={`${mode}-${data.evaluatedAt}`} />
 
               <AiCaptainsBriefing data={data} />
 

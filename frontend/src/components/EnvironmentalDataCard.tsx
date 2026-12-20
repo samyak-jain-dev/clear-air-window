@@ -96,7 +96,7 @@ export function EnvironmentalDataCard({ selectedGround, weather }: Environmental
         }}
       >
         <span>
-          Station: <strong style={{ color: 'var(--ink-primary)' }}>{selectedGround.station.name}</strong>
+          Source: <strong style={{ color: 'var(--ink-primary)' }}>{selectedGround.station.name}</strong> ({selectedGround.current.observationTypeLabel})
         </span>
         <span className="font-mono-tabular">
           Reported {formatTimestamp(selectedGround.current.reportedAt)} IST

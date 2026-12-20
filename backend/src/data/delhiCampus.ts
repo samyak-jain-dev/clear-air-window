@@ -35,22 +35,40 @@ export const DELHI_GROUNDS: CricketGround[] = [
 export const DELHI_STATIONS: MonitoringStation[] = [
   {
     stationId: 'station-du-north',
-    name: 'Civil Lines / DU North Monitor',
-    provider: 'Open-Meteo Air Quality',
+    name: 'Civil Lines / DU North Grid Point',
+    provider: 'Open-Meteo Atmospheric Model',
     coordinates: { lat: 28.6814, lon: 77.2208 },
+    isPhysicalStation: false,
   },
   {
     stationId: 'station-rk-puram',
-    name: 'R.K. Puram Sector Air Station',
-    provider: 'Open-Meteo Air Quality',
+    name: 'R.K. Puram Sector Grid Point',
+    provider: 'Open-Meteo Atmospheric Model',
     coordinates: { lat: 28.5633, lon: 77.1605 },
+    isPhysicalStation: false,
   },
   {
     stationId: 'station-east-corridor',
-    name: 'Ghaziabad East Corridor Station',
-    provider: 'Open-Meteo Air Quality',
+    name: 'Ghaziabad East Corridor Grid Point',
+    provider: 'Open-Meteo Atmospheric Model',
     coordinates: { lat: 28.6895, lon: 77.402 },
+    isPhysicalStation: false,
   },
+];
+
+// Additional real Delhi NCR reference coordinates used for spatial AQI heatmap context.
+export const DELHI_NCR_REFERENCE_POINTS: Array<{
+  pointId: string;
+  name: string;
+  area: string;
+  coordinates: { lat: number; lon: number };
+}> = [
+  { pointId: 'ncr-cp', name: 'Connaught Place', area: 'Central Delhi', coordinates: { lat: 28.6315, lon: 77.2167 } },
+  { pointId: 'ncr-dwarka', name: 'Dwarka Sector 8', area: 'Southwest Delhi', coordinates: { lat: 28.5706, lon: 77.0715 } },
+  { pointId: 'ncr-rohini', name: 'Rohini Sector 16', area: 'Northwest Delhi', coordinates: { lat: 28.7325, lon: 77.1199 } },
+  { pointId: 'ncr-okhla', name: 'Okhla Phase II', area: 'Southeast Delhi', coordinates: { lat: 28.5308, lon: 77.2713 } },
+  { pointId: 'ncr-noida', name: 'Noida Sector 62', area: 'Noida NCR', coordinates: { lat: 28.6279, lon: 77.3649 } },
+  { pointId: 'ncr-gurugram', name: 'Gurugram Cyber City', area: 'Gurugram NCR', coordinates: { lat: 28.495, lon: 77.0895 } },
 ];
 
 function getIstDatePrefix(nowIso: string): string {
@@ -86,20 +104,27 @@ function buildDemoHistoricalSeries(
 ): HourlyAirQualityPoint[] {
   const endMs = Date.parse(nowIso);
   const points: HourlyAirQualityPoint[] = [];
-  for (let hoursAgo = 144; hoursAgo >= 0; hoursAgo -= 1) {
+  for (let hoursAgo = 336; hoursAgo >= 0; hoursAgo -= 1) {
     const tsMs = endMs - hoursAgo * 3600_000;
     const istDate = new Date(tsMs + 5.5 * 3600_000);
     const hour = istDate.getUTCHours();
     const diurnal = amplitude * Math.cos(((hour - 6) / 24) * 2 * Math.PI);
-    const weatherWave = Math.sin((hoursAgo + phaseSeed) / 26) * 16;
+    const weatherWave = Math.sin((hoursAgo + phaseSeed) / 26) * 18;
     const ripple = (((hoursAgo + phaseSeed) * 5) % 11) - 5;
-    const aqi = Math.max(30, Math.min(440, Math.round(baseAqi + diurnal + weatherWave + ripple)));
+    const aqi = Math.max(30, Math.min(460, Math.round(baseAqi + diurnal + weatherWave + ripple)));
+    const temperatureC = Math.round(15 + 6 * Math.sin(((hour - 8) / 24) * 2 * Math.PI));
+    const humidityPercent = Math.round(68 - 18 * Math.sin(((hour - 8) / 24) * 2 * Math.PI));
+    const windSpeedKmh = Math.max(2, Math.round(7 - 0.015 * aqi + 3 * Math.sin(((hour - 10) / 24) * 2 * Math.PI)));
     const iso = `${istDate.toISOString().slice(0, 13)}:00:00+05:30`;
     points.push({
       timestamp: iso,
       aqi,
       pm25: Math.round(aqi * 0.56),
       pm10: Math.round(aqi * 0.92),
+      temperatureC,
+      humidityPercent,
+      windSpeedKmh,
+      isForecast: false,
     });
   }
   return points;

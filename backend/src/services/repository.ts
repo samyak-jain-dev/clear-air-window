@@ -1,13 +1,14 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, PutCommand, QueryCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand, QueryCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 import type {
   CricketGround,
   MonitoringStation,
   PracticeRecommendation,
   StationReadingBundle,
 } from '../types.js';
+import { createInitialAlertState, type AlertStoreState } from './alertService.js';
 
 export interface AirQualityRepository {
   saveGrounds(grounds: CricketGround[]): Promise<void>;
@@ -17,6 +18,8 @@ export interface AirQualityRepository {
   getGrounds(): Promise<CricketGround[]>;
   getStations(): Promise<MonitoringStation[]>;
   getLatestReadings(): Promise<Record<string, StationReadingBundle>>;
+  getAlertState(): Promise<AlertStoreState>;
+  saveAlertState(state: AlertStoreState): Promise<void>;
 }
 
 interface LocalStoreSnapshot {
@@ -27,6 +30,7 @@ interface LocalStoreSnapshot {
     generatedAt: string;
     recommendation: PracticeRecommendation;
   } | null;
+  alertState?: AlertStoreState;
 }
 
 export class InMemoryRepository implements AirQualityRepository {
@@ -63,6 +67,14 @@ export class InMemoryRepository implements AirQualityRepository {
 
   async getLatestReadings(): Promise<Record<string, StationReadingBundle>> {
     return { ...this.snapshot.readingsByStation };
+  }
+
+  async getAlertState(): Promise<AlertStoreState> {
+    return this.snapshot.alertState ?? createInitialAlertState();
+  }
+
+  async saveAlertState(state: AlertStoreState): Promise<void> {
+    this.snapshot.alertState = state;
   }
 }
 
@@ -127,6 +139,16 @@ export class LocalJsonRepository implements AirQualityRepository {
   async getLatestReadings(): Promise<Record<string, StationReadingBundle>> {
     return (await this.readSnapshot()).readingsByStation;
   }
+
+  async getAlertState(): Promise<AlertStoreState> {
+    return (await this.readSnapshot()).alertState ?? createInitialAlertState();
+  }
+
+  async saveAlertState(state: AlertStoreState): Promise<void> {
+    const snap = await this.readSnapshot();
+    snap.alertState = state;
+    await this.writeSnapshot(snap);
+  }
 }
 
 export interface DynamoTableNames {
@@ -134,6 +156,7 @@ export interface DynamoTableNames {
   stationsTable: string;
   readingsTable: string;
   recommendationsTable: string;
+  alertsTable: string;
 }
 
 export class DynamoDbRepository implements AirQualityRepository {
@@ -176,8 +199,9 @@ export class DynamoDbRepository implements AirQualityRepository {
 
   async saveReadingBundle(bundle: StationReadingBundle): Promise<void> {
     const timestamp = bundle.current?.reportedAt ?? new Date().toISOString();
-    // Retain reading snapshots in DynamoDB for 7 days via TTL.
-    const ttl = Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60;
+    // Retain reading snapshots for 90 days by default to support weekly & seasonal analytics.
+    const retentionDays = Math.max(7, Number(process.env.READINGS_TTL_DAYS || '90'));
+    const ttl = Math.floor(Date.now() / 1000) + retentionDays * 24 * 60 * 60;
 
     await this.docClient.send(
       new PutCommand({
@@ -255,6 +279,30 @@ export class DynamoDbRepository implements AirQualityRepository {
 
     return Object.fromEntries(entries);
   }
+
+  async getAlertState(): Promise<AlertStoreState> {
+    const result = await this.docClient.send(
+      new GetCommand({
+        TableName: this.tables.alertsTable,
+        Key: { alertBucketId: 'campus-alerts' },
+      }),
+    );
+    const item = result.Item as { state?: AlertStoreState } | undefined;
+    return item?.state ?? createInitialAlertState();
+  }
+
+  async saveAlertState(state: AlertStoreState): Promise<void> {
+    await this.docClient.send(
+      new PutCommand({
+        TableName: this.tables.alertsTable,
+        Item: {
+          alertBucketId: 'campus-alerts',
+          updatedAt: new Date().toISOString(),
+          state,
+        },
+      }),
+    );
+  }
 }
 
 export function createRepositoryFromEnv(): AirQualityRepository {
@@ -265,6 +313,7 @@ export function createRepositoryFromEnv(): AirQualityRepository {
       readingsTable: process.env.DYNAMODB_READINGS_TABLE || 'ClearAirReadings',
       recommendationsTable:
         process.env.DYNAMODB_RECOMMENDATIONS_TABLE || 'ClearAirRecommendations',
+      alertsTable: process.env.DYNAMODB_ALERTS_TABLE || 'ClearAirAlerts',
     });
   }
   return new LocalJsonRepository();

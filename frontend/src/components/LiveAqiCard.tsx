@@ -1,8 +1,10 @@
 import {
   formatTimestamp,
   getAqiBadgeStyle,
+  getAqiCategoryGuidance,
   getConfidenceStyle,
   getFreshnessStyle,
+  getObservationBadgeStyle,
 } from '../lib/aqi';
 import type { DashboardResponse, GroundEvaluation } from '../types/dashboard';
 
@@ -26,6 +28,7 @@ export function LiveAqiCard({ data, selectedGround }: LiveAqiCardProps) {
   const aqi = selectedGround.current.aqi;
   const category = selectedGround.current.category;
   const aqiStyle = getAqiBadgeStyle(category);
+  const obsStyle = getObservationBadgeStyle(selectedGround.current.observationType);
   const freshnessStyle = getFreshnessStyle(selectedGround.freshness.status);
   const confidenceStyle = getConfidenceStyle(selectedGround.confidence);
 
@@ -63,6 +66,21 @@ export function LiveAqiCard({ data, selectedGround }: LiveAqiCardProps) {
           </p>
           <span className="font-mono-tabular text-xs" style={{ color: 'var(--ink-secondary)' }}>
             {selectedGround.distanceKm.toFixed(1)} km · {selectedGround.proximity}
+          </span>
+        </div>
+
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px]">
+          <span
+            className="rounded px-2 py-0.5 font-semibold"
+            style={{ backgroundColor: obsStyle.bg, color: obsStyle.fg }}
+          >
+            {selectedGround.current.observationTypeLabel}
+          </span>
+          <span className="font-mono-tabular" style={{ color: 'var(--ink-secondary)' }}>
+            {selectedGround.current.aqiStandardLabel}
+            {selectedGround.current.dominantPollutant
+              ? ` · Lead: ${selectedGround.current.dominantPollutant}`
+              : ''}
           </span>
         </div>
 
@@ -122,10 +140,13 @@ export function LiveAqiCard({ data, selectedGround }: LiveAqiCardProps) {
             </div>
           </div>
         </div>
+        <p className="mt-2 text-xs leading-relaxed" style={{ color: 'var(--ink-secondary)' }}>
+          {getAqiCategoryGuidance(category)}
+        </p>
       </div>
 
       <div
-        className="mt-4 rounded-xl border p-3.5"
+        className="mt-3 rounded-xl border p-3.5"
         style={{
           backgroundColor: 'var(--bg-subtle)',
           borderColor: recommendation.unsuitable ? 'var(--aqi-vpoor-fg)' : 'var(--border-default)',

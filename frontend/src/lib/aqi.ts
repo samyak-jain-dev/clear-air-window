@@ -1,4 +1,9 @@
-import type { AqiCategory, ConfidenceLevel, FreshnessStatus } from '../types/dashboard';
+import type {
+  AqiCategory,
+  ConfidenceLevel,
+  FreshnessStatus,
+  ObservationType,
+} from '../types/dashboard';
 
 export interface BadgeColors {
   fg: string;
@@ -22,6 +27,35 @@ export function getAqiBadgeStyle(category: AqiCategory | 'Unavailable'): BadgeCo
     default:
       return { fg: 'var(--aqi-unavail-fg)', bg: 'var(--aqi-unavail-bg)' };
   }
+}
+
+export function getAqiCategoryGuidance(category: AqiCategory | 'Unavailable'): string {
+  switch (category) {
+    case 'Good':
+      return '0-50 CPCB NAQI: Minimal impact. Standard outdoor cricket practice.';
+    case 'Satisfactory':
+      return '51-100 CPCB NAQI: Minor breathing discomfort for sensitive players.';
+    case 'Moderate':
+      return '101-200 CPCB NAQI: Limit prolonged sprints; monitor asthma-prone players.';
+    case 'Poor':
+      return '201-300 CPCB NAQI: Breathing discomfort on prolonged exposure; prefer indoor drills.';
+    case 'Very Poor':
+      return '301-400 CPCB NAQI: Respiratory illness risk; outdoor practice not advised.';
+    case 'Severe':
+      return '401-500 CPCB NAQI: Affects even healthy athletes; cancel outdoor activity.';
+    default:
+      return 'No reliable AQI reading available; do not assume safe outdoor air.';
+  }
+}
+
+export function getObservationBadgeStyle(type: ObservationType): BadgeColors {
+  if (type === 'physical_station') {
+    return { fg: 'var(--aqi-good-fg)', bg: 'var(--aqi-good-bg)' };
+  }
+  if (type === 'demo') {
+    return { fg: 'var(--aqi-mod-fg)', bg: 'var(--aqi-mod-bg)' };
+  }
+  return { fg: 'var(--ink-primary)', bg: 'var(--bg-subtle)' };
 }
 
 export function getConfidenceStyle(confidence: ConfidenceLevel): BadgeColors {

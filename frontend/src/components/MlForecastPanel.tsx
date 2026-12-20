@@ -125,8 +125,21 @@ export function MlForecastPanel({ groundId, groundName, mode }: MlForecastPanelP
                 color: 'var(--accent-text)',
               }}
             >
-              Ridge AR-24 + Diurnal Fourier
+              {result?.model.usesWeatherFeatures
+                ? 'Ridge AR-24 + Weather & Fourier'
+                : 'Ridge AR-24 + Diurnal Fourier'}
             </span>
+            {result?.observationTypeLabel && (
+              <span
+                className="rounded px-2 py-0.5 text-[11px] font-medium"
+                style={{
+                  backgroundColor: 'var(--bg-subtle)',
+                  color: 'var(--ink-secondary)',
+                }}
+              >
+                {result.observationTypeLabel}
+              </span>
+            )}
             {result?.isDemo && (
               <span
                 className="rounded px-2 py-0.5 text-[11px] font-bold"
@@ -493,6 +506,63 @@ export function MlForecastPanel({ groundId, groundName, mode }: MlForecastPanelP
               </ResponsiveContainer>
             </div>
           </div>
+
+          {result.baselines && result.baselines.length > 0 && (
+            <div
+              className="rounded-xl border p-4"
+              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-default)' }}
+            >
+              <h3 className="text-xs font-bold uppercase tracking-wide" style={{ color: 'var(--ink-secondary)' }}>
+                Model vs. Baseline Evaluation (Held-Out {result.metrics.evaluatedHours}h Split)
+              </h3>
+              <div className="mt-2.5 overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs">
+                  <thead>
+                    <tr className="border-b" style={{ borderColor: 'var(--border-default)', color: 'var(--ink-secondary)' }}>
+                      <th className="py-1.5 pr-4 font-semibold">Model / Baseline</th>
+                      <th className="py-1.5 pr-4 font-semibold">MAE (AQI)</th>
+                      <th className="py-1.5 pr-4 font-semibold">RMSE (AQI)</th>
+                      <th className="py-1.5 font-semibold">ML Improvement</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr className="border-b" style={{ borderColor: 'var(--border-default)' }}>
+                      <td className="py-2 pr-4 font-bold" style={{ color: 'var(--accent-text)' }}>
+                        {result.model.name}
+                      </td>
+                      <td className="font-mono-tabular py-2 pr-4 font-bold" style={{ color: 'var(--ink-primary)' }}>
+                        ±{result.metrics.mae}
+                      </td>
+                      <td className="font-mono-tabular py-2 pr-4 font-bold" style={{ color: 'var(--ink-primary)' }}>
+                        {result.metrics.rmse}
+                      </td>
+                      <td className="py-2" style={{ color: 'var(--ink-secondary)' }}>
+                        Active model
+                      </td>
+                    </tr>
+                    {result.baselines.map((b) => (
+                      <tr key={b.baselineName} className="border-b" style={{ borderColor: 'var(--border-default)' }}>
+                        <td className="py-2 pr-4" style={{ color: 'var(--ink-primary)' }}>
+                          {b.baselineName}
+                        </td>
+                        <td className="font-mono-tabular py-2 pr-4" style={{ color: 'var(--ink-secondary)' }}>
+                          ±{b.mae}
+                        </td>
+                        <td className="font-mono-tabular py-2 pr-4" style={{ color: 'var(--ink-secondary)' }}>
+                          {b.rmse}
+                        </td>
+                        <td className="font-mono-tabular py-2 font-semibold" style={{ color: b.rmseImprovementPercent >= 0 ? 'var(--accent-text)' : 'var(--aqi-poor-fg)' }}>
+                          {b.rmseImprovementPercent >= 0
+                            ? `${b.rmseImprovementPercent}% lower RMSE`
+                            : `${Math.abs(b.rmseImprovementPercent)}% higher RMSE`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             <div className="space-y-2.5 lg:col-span-7">

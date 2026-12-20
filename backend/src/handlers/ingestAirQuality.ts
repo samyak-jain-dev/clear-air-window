@@ -1,6 +1,7 @@
 import { DELHI_GROUNDS, DELHI_STATIONS } from '../data/delhiCampus.js';
 import { evaluateGroundsAndWindows } from '../domain/scoring.js';
 import { LiveAirQualityClient, type AirQualityFetcher } from '../services/airQualityClient.js';
+import { evaluateAirQualityAlerts } from '../services/alertService.js';
 import { createRepositoryFromEnv, type AirQualityRepository } from '../services/repository.js';
 import type { DashboardEvaluation, StationReadingBundle } from '../types.js';
 
@@ -50,6 +51,12 @@ export async function runAirQualityIngestion(
     nowIso,
   );
   await repository.saveRecommendation(evaluation.recommendation, nowIso);
+
+  const alertState = await repository.getAlertState();
+  const alertEval = evaluateAirQualityAlerts(evaluation, alertState, nowIso, {
+    snsTopicConfigured: Boolean(process.env.ALERTS_SNS_TOPIC_ARN),
+  });
+  await repository.saveAlertState(alertEval.state);
 
   const stationsWithCurrentData = bundles.filter((b) => b.current !== null).length;
 

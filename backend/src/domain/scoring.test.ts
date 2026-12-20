@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   calculateCpcbNaqi,
+  calculateCpcbNaqiDetailed,
   calculateDistanceKm,
   classifyAqi,
   classifyFreshness,
@@ -72,6 +73,35 @@ describe('domain air-quality helpers', () => {
     expect(calculateCpcbNaqi(60, null)).toBe(100);
     expect(calculateCpcbNaqi(null, 250)).toBe(200);
     expect(calculateCpcbNaqi(null, null)).toBeNull();
+  });
+
+  it('distinguishes official 24h/8h CPCB NAQI from hourly estimates and US AQI fallback', () => {
+    const official = calculateCpcbNaqiDetailed(
+      { pm25: 90, pm10: 180, no2: 45, so2: 15, o3: 110, coMg: 1.5 },
+      { isRollingWindowAverage: true },
+    );
+    expect(official.standard).toBe('CPCB_NAQI');
+    expect(official.aqi).toBe(200);
+    expect(official.dominantPollutant).toBe('PM2.5');
+    expect(official.pollutantCount).toBe(6);
+
+    const hourlyOnly = calculateCpcbNaqiDetailed(
+      { pm25: 90, pm10: 180 },
+      { isRollingWindowAverage: false },
+    );
+    expect(hourlyOnly.standard).toBe('CPCB_ESTIMATE');
+
+    const fallback = calculateCpcbNaqiDetailed({}, { fallbackUsAqi: 142 });
+    expect(fallback.standard).toBe('US_AQI_FALLBACK');
+    expect(fallback.aqi).toBe(142);
+
+    // Supports O3 (8h) and CO (8h mg/m3) dominating when particulates are low.
+    const ozoneDominated = calculateCpcbNaqiDetailed(
+      { pm25: 20, pm10: 35, o3: 208, coMg: 0.8 },
+      { isRollingWindowAverage: true },
+    );
+    expect(ozoneDominated.dominantPollutant).toBe('O3');
+    expect(ozoneDominated.aqi).toBe(300);
   });
 
   it('classifies proximity into nearby, moderate, and distant bands', () => {

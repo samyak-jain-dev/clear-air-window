@@ -1,7 +1,9 @@
 import type {
   AqiCategory,
+  AqiStandard,
   ConfidenceLevel,
   Coordinates,
+  CpcbCalculationResult,
   CricketGround,
   DashboardEvaluation,
   FreshnessAssessment,
@@ -9,6 +11,8 @@ import type {
   GroundEvaluation,
   HourlyAirQualityPoint,
   MonitoringStation,
+  ObservationType,
+  PollutantConcentrations,
   PracticeRecommendation,
   PracticeSlotDefinition,
   PracticeSlotEvaluation,
@@ -64,7 +68,8 @@ interface CpcbBreakpoint {
   iHigh: number;
 }
 
-// Official Indian CPCB National AQI (NAQI) 24-hour concentration breakpoints (µg/m³).
+// Official Indian CPCB National AQI (NAQI) concentration breakpoints.
+// PM2.5, PM10, NO2, SO2 use 24-hr averages (µg/m³); O3 (µg/m³) and CO (mg/m³) use 8-hr averages.
 const CPCB_PM25_BREAKPOINTS: CpcbBreakpoint[] = [
   { cLow: 0, cHigh: 30, iLow: 0, iHigh: 50 },
   { cLow: 30, cHigh: 60, iLow: 51, iHigh: 100 },
@@ -83,6 +88,42 @@ const CPCB_PM10_BREAKPOINTS: CpcbBreakpoint[] = [
   { cLow: 430, cHigh: 510, iLow: 401, iHigh: 500 },
 ];
 
+const CPCB_NO2_BREAKPOINTS: CpcbBreakpoint[] = [
+  { cLow: 0, cHigh: 40, iLow: 0, iHigh: 50 },
+  { cLow: 40, cHigh: 80, iLow: 51, iHigh: 100 },
+  { cLow: 80, cHigh: 180, iLow: 101, iHigh: 200 },
+  { cLow: 180, cHigh: 280, iLow: 201, iHigh: 300 },
+  { cLow: 280, cHigh: 400, iLow: 301, iHigh: 400 },
+  { cLow: 400, cHigh: 520, iLow: 401, iHigh: 500 },
+];
+
+const CPCB_SO2_BREAKPOINTS: CpcbBreakpoint[] = [
+  { cLow: 0, cHigh: 40, iLow: 0, iHigh: 50 },
+  { cLow: 40, cHigh: 80, iLow: 51, iHigh: 100 },
+  { cLow: 80, cHigh: 380, iLow: 101, iHigh: 200 },
+  { cLow: 380, cHigh: 800, iLow: 201, iHigh: 300 },
+  { cLow: 800, cHigh: 1600, iLow: 301, iHigh: 400 },
+  { cLow: 1600, cHigh: 2400, iLow: 401, iHigh: 500 },
+];
+
+const CPCB_O3_BREAKPOINTS: CpcbBreakpoint[] = [
+  { cLow: 0, cHigh: 50, iLow: 0, iHigh: 50 },
+  { cLow: 50, cHigh: 100, iLow: 51, iHigh: 100 },
+  { cLow: 100, cHigh: 168, iLow: 101, iHigh: 200 },
+  { cLow: 168, cHigh: 208, iLow: 201, iHigh: 300 },
+  { cLow: 208, cHigh: 748, iLow: 301, iHigh: 400 },
+  { cLow: 748, cHigh: 1000, iLow: 401, iHigh: 500 },
+];
+
+const CPCB_CO_MG_BREAKPOINTS: CpcbBreakpoint[] = [
+  { cLow: 0, cHigh: 1.0, iLow: 0, iHigh: 50 },
+  { cLow: 1.0, cHigh: 2.0, iLow: 51, iHigh: 100 },
+  { cLow: 2.0, cHigh: 10.0, iLow: 101, iHigh: 200 },
+  { cLow: 10.0, cHigh: 17.0, iLow: 201, iHigh: 300 },
+  { cLow: 17.0, cHigh: 34.0, iLow: 301, iHigh: 400 },
+  { cLow: 34.0, cHigh: 50.0, iLow: 401, iHigh: 500 },
+];
+
 function computeSubIndex(concentration: number, table: CpcbBreakpoint[]): number {
   const c = Math.max(0, concentration);
   for (const bp of table) {
@@ -96,16 +137,70 @@ function computeSubIndex(concentration: number, table: CpcbBreakpoint[]): number
   return Math.min(500, last.iHigh + (c - last.cHigh) * slope);
 }
 
+// Official CPCB NAQI requires at least 3 pollutants (including PM2.5 or PM10) with 24h/8h averaging.
+export function calculateCpcbNaqiDetailed(
+  pollutants: PollutantConcentrations,
+  options?: { isRollingWindowAverage?: boolean; fallbackUsAqi?: number | null },
+): CpcbCalculationResult {
+  const subIndices: Record<string, number> = {};
+  const entries: Array<[string, number | null | undefined, CpcbBreakpoint[]]> = [
+    ['PM2.5', pollutants.pm25, CPCB_PM25_BREAKPOINTS],
+    ['PM10', pollutants.pm10, CPCB_PM10_BREAKPOINTS],
+    ['NO2', pollutants.no2, CPCB_NO2_BREAKPOINTS],
+    ['SO2', pollutants.so2, CPCB_SO2_BREAKPOINTS],
+    ['O3', pollutants.o3, CPCB_O3_BREAKPOINTS],
+    ['CO', pollutants.coMg, CPCB_CO_MG_BREAKPOINTS],
+  ];
+
+  let maxSub = -1;
+  let dominantPollutant: string | null = null;
+
+  for (const [name, value, table] of entries) {
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) {
+      const sub = Math.round(computeSubIndex(value, table));
+      subIndices[name] = sub;
+      if (sub > maxSub) {
+        maxSub = sub;
+        dominantPollutant = name;
+      }
+    }
+  }
+
+  const pollutantCount = Object.keys(subIndices).length;
+  const hasParticulate = 'PM2.5' in subIndices || 'PM10' in subIndices;
+
+  if (pollutantCount === 0) {
+    const fallback =
+      typeof options?.fallbackUsAqi === 'number' && Number.isFinite(options.fallbackUsAqi)
+        ? Math.round(options.fallbackUsAqi)
+        : null;
+    return {
+      aqi: fallback,
+      standard: 'US_AQI_FALLBACK',
+      standardLabel: 'US AQI (fallback)',
+      dominantPollutant: null,
+      subIndices: {},
+      pollutantCount: 0,
+    };
+  }
+
+  const meetsOfficialCriteria =
+    Boolean(options?.isRollingWindowAverage) && pollutantCount >= 3 && hasParticulate;
+
+  return {
+    aqi: maxSub,
+    standard: meetsOfficialCriteria ? 'CPCB_NAQI' : 'CPCB_ESTIMATE',
+    standardLabel: meetsOfficialCriteria
+      ? 'Indian CPCB NAQI (24h/8h rolling)'
+      : 'CPCB Estimate (hourly concentrations)',
+    dominantPollutant,
+    subIndices,
+    pollutantCount,
+  };
+}
+
 export function calculateCpcbNaqi(pm25: number | null, pm10: number | null): number | null {
-  const subIndices: number[] = [];
-  if (typeof pm25 === 'number' && Number.isFinite(pm25) && pm25 >= 0) {
-    subIndices.push(computeSubIndex(pm25, CPCB_PM25_BREAKPOINTS));
-  }
-  if (typeof pm10 === 'number' && Number.isFinite(pm10) && pm10 >= 0) {
-    subIndices.push(computeSubIndex(pm10, CPCB_PM10_BREAKPOINTS));
-  }
-  if (subIndices.length === 0) return null;
-  return Math.round(Math.max(...subIndices));
+  return calculateCpcbNaqiDetailed({ pm25, pm10 }).aqi;
 }
 
 export function classifyAqi(aqi: number): AqiCategory {
@@ -472,6 +567,29 @@ export function evaluateGroundsAndWindows(
       warnings.push('Current AQI is unavailable from this station.');
     }
 
+    const observationType: ObservationType =
+      currentReading?.observationType ??
+      (currentReading?.isDemo
+        ? 'demo'
+        : station.isPhysicalStation
+          ? 'physical_station'
+          : 'model_estimate');
+    const observationTypeLabel =
+      currentReading?.observationTypeLabel ??
+      (observationType === 'demo'
+        ? 'Simulated Demo Scenario'
+        : observationType === 'physical_station'
+          ? 'Physical Monitoring Station'
+          : 'Model-Based Estimate (Open-Meteo)');
+    const aqiStandard: AqiStandard = currentReading?.aqiStandard ?? 'CPCB_ESTIMATE';
+    const aqiStandardLabel =
+      currentReading?.aqiStandardLabel ??
+      (aqiStandard === 'CPCB_NAQI'
+        ? 'Indian CPCB NAQI (24h/8h rolling)'
+        : aqiStandard === 'US_AQI_FALLBACK'
+          ? 'US AQI (fallback)'
+          : 'CPCB Estimate (hourly)');
+
     return {
       ground,
       station,
@@ -482,6 +600,15 @@ export function evaluateGroundsAndWindows(
         aqi,
         pm25: currentReading?.pm25 ?? null,
         pm10: currentReading?.pm10 ?? null,
+        no2: currentReading?.no2 ?? null,
+        so2: currentReading?.so2 ?? null,
+        o3: currentReading?.o3 ?? null,
+        coMg: currentReading?.coMg ?? null,
+        aqiStandard,
+        aqiStandardLabel,
+        dominantPollutant: currentReading?.dominantPollutant ?? null,
+        observationType,
+        observationTypeLabel,
         category,
         reportedAt: currentReading?.reportedAt ?? null,
         source: currentReading?.source ?? station.provider,

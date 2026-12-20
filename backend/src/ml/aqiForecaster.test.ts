@@ -25,6 +25,10 @@ function generateSyntheticDiurnalHistory(
       aqi,
       pm25: Math.round(aqi * 0.56),
       pm10: Math.round(aqi * 0.9),
+      temperatureC: Math.round(16 + 5 * Math.sin(((hour - 8) / 24) * 2 * Math.PI)),
+      humidityPercent: Math.round(65 - 15 * Math.sin(((hour - 8) / 24) * 2 * Math.PI)),
+      windSpeedKmh: Math.max(2, Math.round(8 - aqi * 0.02)),
+      isForecast: false,
     });
   }
 
@@ -59,6 +63,10 @@ describe('ML AQI Forecaster (Ridge AR-24 + Diurnal Fourier)', () => {
     expect(result.metrics!.rmse).toBeGreaterThanOrEqual(result.metrics!.mae);
     expect(result.metrics!.mapePercent).toBeGreaterThanOrEqual(0);
     expect(result.metrics!.r2).toBeGreaterThan(0.5);
+    expect(result.model.usesWeatherFeatures).toBe(true);
+    expect(result.baselines).toHaveLength(2);
+    expect(result.baselines[0].baselineName).toContain('Persistence');
+    expect(result.baselines[1].baselineName).toContain('Seasonal Naive');
     expect(result.model.trainedSamples).toBeGreaterThan(60);
     expect(result.model.topFeatures.length).toBeGreaterThan(0);
   });
