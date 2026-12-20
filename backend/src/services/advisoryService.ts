@@ -33,8 +33,13 @@ function buildDeterministicAdvisory(evaluation: DashboardEvaluation): AdvisoryRe
   const chosenGround = grounds.find(
     (g) => g.ground.groundId === recommendation.recommendedGroundId,
   );
+  const recency = chosenGround
+    ? chosenGround.freshness.label === 'Just updated'
+      ? 'just now'
+      : chosenGround.freshness.label.toLowerCase()
+    : '';
   const stationNote = chosenGround
-    ? `${chosenGround.station.name} is ${chosenGround.distanceKm.toFixed(1)} km away and updated ${chosenGround.freshness.label.toLowerCase()}.`
+    ? `${chosenGround.station.name} is ${chosenGround.distanceKm.toFixed(1)} km away and updated ${recency}.`
     : '';
 
   const summary = [
@@ -83,7 +88,7 @@ export async function generateCaptainAdvisory(
       const text = response.text?.trim();
       if (text) {
         return {
-          advisory: text.replace(/—/g, ', '),
+          advisory: text.replace(/\u2014/g, ', '),
           modelUsed: model,
           source: 'gemini',
         };

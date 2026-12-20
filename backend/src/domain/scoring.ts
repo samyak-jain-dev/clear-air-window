@@ -157,7 +157,8 @@ function buildConfidenceReason(
     return `Low confidence: station is ${distanceKm.toFixed(1)} km away, so ground-level smog may differ.`;
   }
   if (confidence === 'High') {
-    return `High confidence: nearby sensor (${distanceKm.toFixed(1)} km) updated ${freshness.label.toLowerCase()}.`;
+    const recency = freshness.label === 'Just updated' ? 'just now' : freshness.label.toLowerCase();
+    return `High confidence: nearby sensor (${distanceKm.toFixed(1)} km) updated ${recency}.`;
   }
   if (proximity === 'moderate') {
     return `Medium confidence: station is ${distanceKm.toFixed(1)} km away with ${freshness.status} data.`;
