@@ -1,10 +1,14 @@
 import { useEffect, useState } from 'react';
 import { AiCaptainsBriefing } from './components/AiCaptainsBriefing';
 import { CampusMap } from './components/CampusMap';
-import { GroundComparisonGrid } from './components/GroundComparisonGrid';
+import { EnvironmentalDataCard } from './components/EnvironmentalDataCard';
+import { ForecastHeatmap } from './components/ForecastHeatmap';
+import { GroundsWatchlist } from './components/GroundsWatchlist';
 import { Header } from './components/Header';
-import { RecommendationHero } from './components/RecommendationHero';
+import { HealthTipsCard } from './components/HealthTipsCard';
+import { LiveAqiCard } from './components/LiveAqiCard';
 import { SafetyBanner } from './components/SafetyBanner';
+import { SidebarRail } from './components/SidebarRail';
 import { TimeSlotsTable } from './components/TimeSlotsTable';
 import { TrendChartSection } from './components/TrendChartSection';
 import { useDashboard } from './hooks/useDashboard';
@@ -14,6 +18,9 @@ export function App() {
   const { theme, toggleTheme } = useTheme();
   const { mode, setMode, data, loading, refreshing, error, reload, refresh } = useDashboard('live');
   const [selectedGroundId, setSelectedGroundId] = useState<string>('');
+  const [railExpanded, setRailExpanded] = useState<boolean>(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState<boolean>(false);
+  const [activeSection, setActiveSection] = useState<string>('overview-row');
 
   useEffect(() => {
     if (!data || data.grounds.length === 0) return;
@@ -24,157 +31,178 @@ export function App() {
     );
   }, [data]);
 
-  const handleInspectGround = (groundId: string) => {
-    setSelectedGroundId(groundId);
-    const target = document.getElementById('trend-section');
-    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
+  const selectedGround =
+    data?.grounds.find((g) => g.ground.groundId === selectedGroundId) ?? data?.grounds[0] ?? null;
 
   return (
-    <div className="min-h-dvh flex flex-col">
+    <div className="flex min-h-dvh w-full">
       <a href="#main-content" className="skip-link">
         Skip to air-quality dashboard
       </a>
 
-      <Header
-        mode={mode}
-        onModeChange={setMode}
-        onRefresh={refresh}
-        refreshing={refreshing}
+      <SidebarRail
+        expanded={railExpanded}
+        onToggleExpand={() => setRailExpanded((prev) => !prev)}
+        mobileOpen={mobileMenuOpen}
+        onCloseMobile={() => setMobileMenuOpen(false)}
+        activeSection={activeSection}
+        onSelectSection={setActiveSection}
         theme={theme}
         onToggleTheme={toggleTheme}
+        onRefresh={refresh}
+        refreshing={refreshing}
       />
 
-      <main id="main-content" className="mx-auto w-full max-w-7xl flex-1 space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        {loading && !data && (
-          <section
-            role="status"
-            aria-live="polite"
-            className="rounded-xl border p-8 text-center"
-            style={{
-              backgroundColor: 'var(--bg-surface)',
-              borderColor: 'var(--border-default)',
-            }}
-          >
-            <p className="text-base font-semibold" style={{ color: 'var(--ink-primary)' }}>
-              Fetching air-quality readings for Delhi NCR cricket grounds...
-            </p>
-            <p className="mt-1 text-sm" style={{ color: 'var(--ink-secondary)' }}>
-              Checking station proximity, reading freshness, and hourly practice windows.
-            </p>
-          </section>
-        )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Header
+          mode={mode}
+          onModeChange={setMode}
+          onRefresh={refresh}
+          refreshing={refreshing}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onOpenMobileMenu={() => setMobileMenuOpen(true)}
+        />
 
-        {error && (
-          <section
-            role="alert"
-            className="rounded-xl border p-6"
-            style={{
-              backgroundColor: 'var(--aqi-vpoor-bg)',
-              borderColor: 'var(--aqi-vpoor-fg)',
-              color: 'var(--aqi-vpoor-fg)',
-            }}
-          >
-            <h1 className="text-lg font-bold">Unable to load air-quality readings</h1>
-            <p className="mt-1 text-sm">{error}</p>
-            <p className="mt-1 text-sm">
-              Ensure the Clear Air Window API server is running on port 4000, or switch to a labelled demo scenario to inspect the dashboard.
-            </p>
-            <div className="mt-4 flex flex-wrap gap-3">
-              <button
-                type="button"
-                onClick={reload}
-                className="min-h-[44px] rounded-lg px-4 text-sm font-semibold"
-                style={{
-                  backgroundColor: 'var(--accent-bg)',
-                  color: 'var(--accent-ink)',
-                }}
-              >
-                Retry connection
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('demo_stale')}
-                className="min-h-[44px] rounded-lg border px-4 text-sm font-semibold"
-                style={{
-                  borderColor: 'var(--aqi-vpoor-fg)',
-                  backgroundColor: 'var(--bg-surface)',
-                  color: 'var(--ink-primary)',
-                }}
-              >
-                Open Demo: Stale vs Fresh
-              </button>
-            </div>
-          </section>
-        )}
+        <main
+          id="main-content"
+          className="mx-auto w-full max-w-[1440px] flex-1 space-y-5 px-4 py-5 sm:px-6"
+        >
+          {loading && !data && (
+            <section role="status" aria-live="polite" className="dash-card p-8 text-center">
+              <p className="text-base font-semibold" style={{ color: 'var(--ink-primary)' }}>
+                Fetching live air-quality readings for Delhi NCR cricket grounds...
+              </p>
+              <p className="mt-1 text-sm" style={{ color: 'var(--ink-secondary)' }}>
+                Evaluating monitoring-station distance, reading freshness, weather, and practice windows.
+              </p>
+            </section>
+          )}
 
-        {data && (
-          <>
-            <SafetyBanner
-              isDemo={data.isDemo}
-              demoLabel={data.demoLabel}
-              unsuitable={data.recommendation.unsuitable}
-              warnings={data.recommendation.safetyWarnings}
-              onSwitchToLive={data.isDemo ? () => setMode('live') : undefined}
-            />
-
-            <RecommendationHero
-              data={data}
-              onInspectRecommendedGround={handleInspectGround}
-            />
-
-            <AiCaptainsBriefing data={data} />
-
-            <GroundComparisonGrid
-              grounds={data.grounds}
-              recommendedGroundId={data.recommendation.recommendedGroundId}
-              selectedGroundId={selectedGroundId}
-              onSelectGround={setSelectedGroundId}
-            />
-
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-              <div className="lg:col-span-7">
-                <TrendChartSection
-                  grounds={data.grounds}
-                  selectedGroundId={selectedGroundId}
-                  onSelectGround={setSelectedGroundId}
-                />
+          {error && (
+            <section
+              role="alert"
+              className="rounded-2xl border p-6"
+              style={{
+                backgroundColor: 'var(--aqi-vpoor-bg)',
+                borderColor: 'var(--aqi-vpoor-fg)',
+                color: 'var(--aqi-vpoor-fg)',
+              }}
+            >
+              <h2 className="text-lg font-bold">Unable to load air-quality readings</h2>
+              <p className="mt-1 text-sm">{error}</p>
+              <p className="mt-1 text-sm">
+                Ensure the Clear Air Window backend is running on port 4000, or switch to a labelled demo scenario.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={reload}
+                  className="btn-primary min-h-[44px] rounded-lg px-4 text-sm font-semibold"
+                >
+                  Retry connection
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMode('demo_stale')}
+                  className="btn-secondary min-h-[44px] rounded-lg px-4 text-sm font-semibold"
+                >
+                  Open Demo: Stale vs Fresh
+                </button>
               </div>
-              <div className="lg:col-span-5">
-                <CampusMap
-                  grounds={data.grounds}
-                  selectedGroundId={selectedGroundId}
-                  onSelectGround={setSelectedGroundId}
-                />
+            </section>
+          )}
+
+          {data && selectedGround && (
+            <>
+              <SafetyBanner
+                isDemo={data.isDemo}
+                demoLabel={data.demoLabel}
+                unsuitable={data.recommendation.unsuitable}
+                warnings={data.recommendation.safetyWarnings}
+                onSwitchToLive={data.isDemo ? () => setMode('live') : undefined}
+              />
+
+              <div id="overview-row" className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                <div className="lg:col-span-8">
+                  <CampusMap
+                    grounds={data.grounds}
+                    selectedGroundId={selectedGround.ground.groundId}
+                    onSelectGround={setSelectedGroundId}
+                    theme={theme}
+                  />
+                </div>
+                <div className="lg:col-span-4">
+                  <LiveAqiCard data={data} selectedGround={selectedGround} />
+                </div>
               </div>
-            </div>
 
-            <TimeSlotsTable
-              slots={data.timeSlots}
-              recommendedGroundId={data.recommendation.recommendedGroundId}
-              recommendedSlotId={data.recommendation.recommendedSlotId}
-            />
-          </>
-        )}
-      </main>
+              <div id="metrics-row" className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                <div className="lg:col-span-5">
+                  <EnvironmentalDataCard
+                    selectedGround={selectedGround}
+                    weather={data.weather}
+                  />
+                </div>
+                <div className="lg:col-span-4">
+                  <TrendChartSection
+                    grounds={data.grounds}
+                    selectedGroundId={selectedGround.ground.groundId}
+                    onSelectGround={setSelectedGroundId}
+                  />
+                </div>
+                <div className="lg:col-span-3">
+                  <HealthTipsCard data={data} selectedGround={selectedGround} />
+                </div>
+              </div>
 
-      <footer
-        className="border-t px-4 py-5 text-xs sm:px-6"
-        style={{
-          backgroundColor: 'var(--bg-surface)',
-          borderColor: 'var(--border-default)',
-          color: 'var(--ink-secondary)',
-        }}
-      >
-        <div className="mx-auto flex max-w-7xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <p>
-            Clear Air Window combines AQI, station distance (Haversine km), and reading freshness (&gt;3 hr readings excluded).
-          </p>
-          <p>
-            Live air-quality data via Open-Meteo Air Quality API. Map tiles by OpenStreetMap contributors.
-          </p>
-        </div>
-      </footer>
+              <div id="forecast-row" className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                <div className="lg:col-span-5">
+                  <ForecastHeatmap
+                    grounds={data.grounds}
+                    selectedGroundId={selectedGround.ground.groundId}
+                    onSelectGround={setSelectedGroundId}
+                  />
+                </div>
+                <div className="lg:col-span-7">
+                  <GroundsWatchlist
+                    grounds={data.grounds}
+                    recommendedGroundId={data.recommendation.recommendedGroundId}
+                    selectedGroundId={selectedGround.ground.groundId}
+                    onSelectGround={setSelectedGroundId}
+                  />
+                </div>
+              </div>
+
+              <AiCaptainsBriefing data={data} />
+
+              <TimeSlotsTable
+                slots={data.timeSlots}
+                recommendedGroundId={data.recommendation.recommendedGroundId}
+                recommendedSlotId={data.recommendation.recommendedSlotId}
+              />
+            </>
+          )}
+        </main>
+
+        <footer
+          className="border-t px-4 py-4 text-xs sm:px-6"
+          style={{
+            backgroundColor: 'var(--bg-canvas)',
+            borderColor: 'var(--border-default)',
+            color: 'var(--ink-secondary)',
+          }}
+        >
+          <div className="mx-auto flex max-w-[1440px] flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <p>
+              Clear Air Window evaluates AQI, monitoring-station distance (Haversine km), and reading freshness (&gt;3 hr excluded).
+            </p>
+            <p>
+              Live air quality & weather via Open-Meteo APIs. Map tiles by OpenStreetMap & CARTO.
+            </p>
+          </div>
+        </footer>
+      </div>
     </div>
   );
 }

@@ -87,11 +87,7 @@ export function AiCaptainsBriefing({ data }: AiCaptainsBriefingProps) {
     <section
       id="captains-briefing"
       aria-labelledby="briefing-heading"
-      className="rounded-xl border p-5 sm:p-6"
-      style={{
-        backgroundColor: 'var(--bg-surface)',
-        borderColor: 'var(--border-default)',
-      }}
+      className="dash-card p-5 sm:p-6"
     >
       <div className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-start sm:justify-between" style={{ borderColor: 'var(--border-default)' }}>
         <div className="space-y-1">

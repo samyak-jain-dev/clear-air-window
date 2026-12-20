@@ -20,12 +20,9 @@ export function TimeSlotsTable({
 
   return (
     <section
+      id="practice-windows"
       aria-labelledby="slots-heading"
-      className="rounded-xl border p-5"
-      style={{
-        backgroundColor: 'var(--bg-surface)',
-        borderColor: 'var(--border-default)',
-      }}
+      className="dash-card p-5"
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
