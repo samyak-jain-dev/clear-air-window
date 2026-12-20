@@ -1,3 +1,4 @@
+import { calculateCpcbNaqi } from '../domain/scoring.js';
 import type {
   AirQualityReading,
   Coordinates,
@@ -154,9 +155,9 @@ export class LiveAirQualityClient implements AirQualityFetcher {
 
       const payload = (await response.json()) as OpenMeteoAirQualityResponse;
       const reportedAt = normalizeIstTimestamp(payload.current?.time);
-      const aqi = toFiniteNumber(payload.current?.us_aqi);
       const pm25 = toFiniteNumber(payload.current?.pm2_5);
       const pm10 = toFiniteNumber(payload.current?.pm10);
+      const aqi = calculateCpcbNaqi(pm25, pm10) ?? toFiniteNumber(payload.current?.us_aqi);
 
       const current: AirQualityReading | null =
         reportedAt && aqi !== null
@@ -166,7 +167,7 @@ export class LiveAirQualityClient implements AirQualityFetcher {
               aqi,
               pm25,
               pm10,
-              source: 'Open-Meteo Air Quality API (Live)',
+              source: 'Open-Meteo PM2.5/PM10 (CPCB NAQI)',
               isDemo: false,
             }
           : null;
@@ -185,11 +186,13 @@ export class LiveAirQualityClient implements AirQualityFetcher {
       for (let i = 0; i < times.length; i += 1) {
         const ts = normalizeIstTimestamp(times[i]);
         if (!ts) continue;
+        const pointPm25 = toFiniteNumber(pm25s[i]);
+        const pointPm10 = toFiniteNumber(pm10s[i]);
         const point: HourlyAirQualityPoint = {
           timestamp: ts,
-          aqi: toFiniteNumber(aqis[i]),
-          pm25: toFiniteNumber(pm25s[i]),
-          pm10: toFiniteNumber(pm10s[i]),
+          aqi: calculateCpcbNaqi(pointPm25, pointPm10) ?? toFiniteNumber(aqis[i]),
+          pm25: pointPm25,
+          pm10: pointPm10,
         };
 
         const pointMs = Date.parse(ts);

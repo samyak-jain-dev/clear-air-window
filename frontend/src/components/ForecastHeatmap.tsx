@@ -28,12 +28,15 @@ function getHeatmapCellStyle(aqi: number | null): { bg: string; fg: string } {
     return { bg: 'var(--aqi-good-bg)', fg: 'var(--aqi-good-fg)' };
   }
   if (aqi <= 100) {
-    return { bg: 'var(--aqi-mod-bg)', fg: 'var(--aqi-mod-fg)' };
+    return { bg: 'var(--aqi-sat-bg)', fg: 'var(--aqi-sat-fg)' };
   }
   if (aqi <= 200) {
-    return { bg: 'var(--aqi-poor-bg)', fg: 'var(--aqi-poor-fg)' };
+    return { bg: 'var(--aqi-mod-bg)', fg: 'var(--aqi-mod-fg)' };
   }
   if (aqi <= 300) {
+    return { bg: 'var(--aqi-poor-bg)', fg: 'var(--aqi-poor-fg)' };
+  }
+  if (aqi <= 400) {
     return { bg: 'var(--aqi-vpoor-bg)', fg: 'var(--aqi-vpoor-fg)' };
   }
   return { bg: 'var(--aqi-severe-bg)', fg: 'var(--aqi-severe-fg)' };
@@ -139,16 +142,20 @@ export function ForecastHeatmap({
           0-50
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: 'var(--aqi-mod-solid)' }} />
+          <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: 'var(--aqi-sat-solid)' }} />
           51-100
         </span>
         <span className="inline-flex items-center gap-1">
-          <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: 'var(--aqi-poor-solid)' }} />
+          <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: 'var(--aqi-mod-solid)' }} />
           101-200
         </span>
         <span className="inline-flex items-center gap-1">
+          <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: 'var(--aqi-poor-solid)' }} />
+          201-300
+        </span>
+        <span className="inline-flex items-center gap-1">
           <span className="h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: 'var(--aqi-vpoor-solid)' }} />
-          201+
+          301+
         </span>
       </div>
     </section>

@@ -3,7 +3,13 @@ export interface Coordinates {
   lon: number;
 }
 
-export type AqiCategory = 'Good' | 'Moderate' | 'Poor' | 'Very Poor' | 'Severe';
+export type AqiCategory =
+  | 'Good'
+  | 'Satisfactory'
+  | 'Moderate'
+  | 'Poor'
+  | 'Very Poor'
+  | 'Severe';
 
 export type ProximityLevel = 'nearby' | 'moderate' | 'distant';
 

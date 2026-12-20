@@ -18,6 +18,8 @@ function getBarColor(category: AqiCategory | 'Unavailable', outdated: boolean): 
   switch (category) {
     case 'Good':
       return 'var(--aqi-good-solid)';
+    case 'Satisfactory':
+      return 'var(--aqi-sat-solid)';
     case 'Moderate':
       return 'var(--aqi-mod-solid)';
     case 'Poor':
@@ -65,7 +67,7 @@ export function GroundsWatchlist({
             const isOutdated =
               item.freshness.status === 'outdated' || item.freshness.status === 'missing';
             const aqi = item.current.aqi;
-            const barPercent = aqi !== null ? Math.min(100, Math.max(8, Math.round((aqi / 350) * 100))) : 0;
+            const barPercent = aqi !== null ? Math.min(100, Math.max(8, Math.round((aqi / 500) * 100))) : 0;
             const aqiStyle = getAqiBadgeStyle(item.current.category);
             const freshnessStyle = getFreshnessStyle(item.freshness.status);
             const confidenceStyle = getConfidenceStyle(item.confidence);

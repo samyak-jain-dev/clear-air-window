@@ -14,9 +14,10 @@ interface LiveAqiCardProps {
 function getGaugeColor(aqi: number | null): string {
   if (aqi === null) return '#64748b';
   if (aqi <= 50) return '#22c55e';
-  if (aqi <= 100) return '#eab308';
-  if (aqi <= 200) return '#f97316';
-  if (aqi <= 300) return '#ef4444';
+  if (aqi <= 100) return '#84cc16';
+  if (aqi <= 200) return '#eab308';
+  if (aqi <= 300) return '#f97316';
+  if (aqi <= 400) return '#ef4444';
   return '#c026d3';
 }
 
@@ -28,7 +29,7 @@ export function LiveAqiCard({ data, selectedGround }: LiveAqiCardProps) {
   const freshnessStyle = getFreshnessStyle(selectedGround.freshness.status);
   const confidenceStyle = getConfidenceStyle(selectedGround.confidence);
 
-  const clampedRatio = aqi !== null ? Math.min(1, Math.max(0.05, aqi / 400)) : 0;
+  const clampedRatio = aqi !== null ? Math.min(1, Math.max(0.05, aqi / 500)) : 0;
   const radius = 34;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference * (1 - clampedRatio);
@@ -46,7 +47,7 @@ export function LiveAqiCard({ data, selectedGround }: LiveAqiCardProps) {
             className="text-xs font-bold uppercase tracking-wider"
             style={{ color: 'var(--ink-secondary)' }}
           >
-            Live AQI Index
+            Live AQI · CPCB NAQI
           </h2>
           <span
             className="rounded px-2 py-0.5 text-[11px] font-semibold"

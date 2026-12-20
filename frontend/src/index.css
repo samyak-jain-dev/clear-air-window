@@ -23,6 +23,9 @@
   --aqi-good-fg: #86efac;
   --aqi-good-bg: #122b1e;
   --aqi-good-solid: #22c55e;
+  --aqi-sat-fg: #bef264;
+  --aqi-sat-bg: #1a2912;
+  --aqi-sat-solid: #84cc16;
   --aqi-mod-fg: #fde047;
   --aqi-mod-bg: #2c250e;
   --aqi-mod-solid: #eab308;
@@ -64,6 +67,9 @@
   --aqi-good-fg: #0f5132;
   --aqi-good-bg: #e6f4ec;
   --aqi-good-solid: #16a34a;
+  --aqi-sat-fg: #365314;
+  --aqi-sat-bg: #ecfccb;
+  --aqi-sat-solid: #65a30d;
   --aqi-mod-fg: #6e4b00;
   --aqi-mod-bg: #fef6dc;
   --aqi-mod-solid: #ca8a04;

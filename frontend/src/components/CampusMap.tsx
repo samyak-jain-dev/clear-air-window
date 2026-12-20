@@ -15,6 +15,8 @@ function getPinBackground(category: AqiCategory | 'Unavailable', outdated: boole
   switch (category) {
     case 'Good':
       return '#15803d';
+    case 'Satisfactory':
+      return '#4d7c0f';
     case 'Moderate':
       return '#a16207';
     case 'Poor':
