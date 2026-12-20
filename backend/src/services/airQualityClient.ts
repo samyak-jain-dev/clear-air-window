@@ -1,12 +1,24 @@
 import type {
   AirQualityReading,
+  Coordinates,
   HourlyAirQualityPoint,
   MonitoringStation,
   StationReadingBundle,
+  WeatherSnapshot,
 } from '../types.js';
 
 export interface AirQualityFetcher {
   fetchStationReadings(station: MonitoringStation): Promise<StationReadingBundle>;
+  fetchCampusWeather?(coordinates: Coordinates): Promise<WeatherSnapshot | null>;
+}
+
+interface OpenMeteoWeatherResponse {
+  current?: {
+    time?: string;
+    temperature_2m?: number | null;
+    relative_humidity_2m?: number | null;
+    wind_speed_10m?: number | null;
+  };
 }
 
 interface OpenMeteoAirQualityResponse {
@@ -78,6 +90,41 @@ export class LiveAirQualityClient implements AirQualityFetcher {
       current,
       hourly: openMeteo.hourly,
     };
+  }
+
+  async fetchCampusWeather(coordinates: Coordinates): Promise<WeatherSnapshot | null> {
+    const url = new URL('https://api.open-meteo.com/v1/forecast');
+    url.searchParams.set('latitude', String(coordinates.lat));
+    url.searchParams.set('longitude', String(coordinates.lon));
+    url.searchParams.set('current', 'temperature_2m,relative_humidity_2m,wind_speed_10m');
+    url.searchParams.set('timezone', 'Asia/Kolkata');
+
+    try {
+      const response = await fetch(url.toString(), {
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) return null;
+
+      const payload = (await response.json()) as OpenMeteoWeatherResponse;
+      const observedAt = normalizeIstTimestamp(payload.current?.time);
+      const temperatureC = toFiniteNumber(payload.current?.temperature_2m);
+      const humidityPercent = toFiniteNumber(payload.current?.relative_humidity_2m);
+      const windSpeedKmh = toFiniteNumber(payload.current?.wind_speed_10m);
+
+      if (temperatureC === null && windSpeedKmh === null && humidityPercent === null) {
+        return null;
+      }
+
+      return {
+        temperatureC,
+        windSpeedKmh,
+        humidityPercent,
+        observedAt,
+        source: 'Open-Meteo Weather API (Live)',
+      };
+    } catch {
+      return null;
+    }
   }
 
   private async fetchOpenMeteo(

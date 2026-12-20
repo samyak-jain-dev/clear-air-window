@@ -136,11 +136,15 @@ export function createDashboardHandler(deps: DashboardHandlerDeps = {}) {
         }
 
         const liveStationCount = evaluation.grounds.filter((g) => g.current.aqi !== null).length;
+        const weather = fetcher.fetchCampusWeather
+          ? await fetcher.fetchCampusWeather(DELHI_GROUNDS[0].coordinates)
+          : null;
 
         return jsonResponse(200, {
           mode: 'live',
           isDemo: false,
           liveStationCount,
+          weather,
           ...evaluation,
         });
       }
@@ -151,11 +155,15 @@ export function createDashboardHandler(deps: DashboardHandlerDeps = {}) {
           fetcher,
           now,
         });
+        const weather = fetcher.fetchCampusWeather
+          ? await fetcher.fetchCampusWeather(DELHI_GROUNDS[0].coordinates)
+          : null;
         return jsonResponse(200, {
           mode: 'live',
           isDemo: false,
           refreshedAt: summary.ingestedAt,
           liveStationCount: summary.stationsWithCurrentData,
+          weather,
           ...summary.evaluation,
         });
       }
@@ -164,13 +172,38 @@ export function createDashboardHandler(deps: DashboardHandlerDeps = {}) {
         if (!event.body) {
           return jsonResponse(400, { error: 'Missing request body with evaluation data.' });
         }
-        const parsed = JSON.parse(event.body) as { evaluation?: DashboardEvaluation };
-        if (!parsed.evaluation || !parsed.evaluation.recommendation) {
-          return jsonResponse(400, { error: 'Invalid evaluation payload for advisory generation.' });
+
+        let parsed: { evaluation?: DashboardEvaluation; forceRefresh?: boolean };
+        try {
+          parsed = JSON.parse(event.body) as {
+            evaluation?: DashboardEvaluation;
+            forceRefresh?: boolean;
+          };
+        } catch {
+          return jsonResponse(400, { error: 'Request body must be valid JSON.' });
+        }
+
+        const evalPayload = parsed.evaluation;
+        if (
+          !evalPayload ||
+          typeof evalPayload !== 'object' ||
+          !evalPayload.recommendation ||
+          !Array.isArray(evalPayload.grounds) ||
+          !Array.isArray(evalPayload.timeSlots) ||
+          typeof evalPayload.evaluatedAt !== 'string'
+        ) {
+          return jsonResponse(400, {
+            error:
+              'Invalid evaluation payload: evaluatedAt, grounds, timeSlots, and recommendation are required.',
+          });
         }
 
         const key = deps.geminiApiKey !== undefined ? deps.geminiApiKey : process.env.GEMINI_API_KEY;
-        const result = await generateCaptainAdvisory(parsed.evaluation, key);
+        const result = await generateCaptainAdvisory(evalPayload, {
+          apiKey: key,
+          forceRefresh: Boolean(parsed.forceRefresh),
+          now,
+        });
         return jsonResponse(200, result);
       }
 

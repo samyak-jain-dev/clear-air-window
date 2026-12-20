@@ -103,6 +103,51 @@ export interface PracticeRecommendation {
   safetyWarnings: string[];
 }
 
+export interface WeatherSnapshot {
+  temperatureC: number | null;
+  windSpeedKmh: number | null;
+  humidityPercent: number | null;
+  observedAt: string | null;
+  source: string;
+}
+
+export type BriefingOverallStatus =
+  | 'Favourable'
+  | 'Caution'
+  | 'Unsuitable'
+  | 'Insufficient Data';
+
+export type ForecastTrendDirection = 'improving' | 'worsening' | 'steady' | 'unavailable';
+
+export interface CaptainBriefing {
+  title: string;
+  overall_status: BriefingOverallStatus;
+  summary: string;
+  trend_direction: ForecastTrendDirection;
+  best_practice_window: {
+    available: boolean;
+    start: string | null;
+    end: string | null;
+    slot_label: string | null;
+    reason: string;
+    confidence: ConfidenceLevel;
+  };
+  recommended_ground: {
+    name: string | null;
+    reason: string;
+    alternatives_note: string;
+  };
+  safety_advisory: string[];
+  data_quality: {
+    freshness: string;
+    confidence: ConfidenceLevel;
+    sources: string[];
+    latest_observation_at: string | null;
+    limitations: string[];
+  };
+  captain_summary: string;
+}
+
 export interface DashboardResponse {
   mode: DataMode;
   isDemo: boolean;
@@ -113,10 +158,15 @@ export interface DashboardResponse {
   grounds: GroundEvaluation[];
   timeSlots: PracticeSlotEvaluation[];
   recommendation: PracticeRecommendation;
+  weather?: WeatherSnapshot | null;
 }
 
 export interface AdvisoryResponse {
   advisory: string;
+  briefing: CaptainBriefing;
   modelUsed: string;
   source: 'gemini' | 'deterministic';
+  generatedAt: string;
+  cached: boolean;
+  fallbackReason?: string;
 }
