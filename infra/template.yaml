@@ -1,0 +1,207 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Clear Air Window backend (EventBridge, Lambda, API Gateway HTTP API, DynamoDB)
+
+Parameters:
+  WaqiApiToken:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Optional WAQI API token for live ground-station AQI enrichment.
+  GeminiApiKey:
+    Type: String
+    Default: ''
+    NoEcho: true
+    Description: Optional Google AI Studio API key used server-side for Captain Practice Briefings.
+  AllowedOrigin:
+    Type: String
+    Default: '*'
+    Description: Allowed CORS origin (set to your AWS Amplify domain in production).
+  IngestScheduleExpression:
+    Type: String
+    Default: 'rate(30 minutes)'
+    Description: EventBridge schedule controlling how often air-quality readings are collected.
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Timeout: 20
+    MemorySize: 256
+    Architectures:
+      - arm64
+    Environment:
+      Variables:
+        DATA_STORE_MODE: dynamodb
+        DYNAMODB_GROUNDS_TABLE: !Ref ClearAirGroundsTable
+        DYNAMODB_STATIONS_TABLE: !Ref ClearAirStationsTable
+        DYNAMODB_READINGS_TABLE: !Ref ClearAirReadingsTable
+        DYNAMODB_RECOMMENDATIONS_TABLE: !Ref ClearAirRecommendationsTable
+        WAQI_API_TOKEN: !Ref WaqiApiToken
+        GEMINI_API_KEY: !Ref GeminiApiKey
+
+Resources:
+  ClearAirGroundsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-Grounds'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: groundId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: groundId
+          KeyType: HASH
+
+  ClearAirStationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-Stations'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: stationId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: stationId
+          KeyType: HASH
+
+  ClearAirReadingsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-Readings'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: stationId
+          AttributeType: S
+        - AttributeName: timestamp
+          AttributeType: S
+      KeySchema:
+        - AttributeName: stationId
+          KeyType: HASH
+        - AttributeName: timestamp
+          KeyType: RANGE
+      TimeToLiveSpecification:
+        AttributeName: ttl
+        Enabled: true
+
+  ClearAirRecommendationsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-Recommendations'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: recommendationId
+          AttributeType: S
+        - AttributeName: generatedAt
+          AttributeType: S
+      KeySchema:
+        - AttributeName: recommendationId
+          KeyType: HASH
+        - AttributeName: generatedAt
+          KeyType: RANGE
+
+  ClearAirHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref AllowedOrigin
+        AllowHeaders:
+          - Content-Type
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+
+  IngestAirQualityFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend
+      Handler: dist/handlers/ingestAirQuality.handler
+      Description: Scheduled EventBridge job fetching air quality, validating readings, and storing recommendations.
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ClearAirGroundsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ClearAirStationsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ClearAirReadingsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ClearAirRecommendationsTable
+      Events:
+        PeriodicAirQualityCollection:
+          Type: Schedule
+          Properties:
+            Schedule: !Ref IngestScheduleExpression
+            Name: !Sub '${AWS::StackName}-air-quality-poll'
+            Description: Collect fresh air-quality readings for Delhi NCR campus stations.
+            Enabled: true
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/ingestAirQuality.ts
+
+  DashboardApiFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend
+      Handler: dist/handlers/dashboardApi.handler
+      Description: HTTP API serving ground comparisons, time-slot recommendations, manual refresh, and captain briefings.
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ClearAirGroundsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ClearAirStationsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ClearAirReadingsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ClearAirRecommendationsTable
+      Events:
+        HealthCheck:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ClearAirHttpApi
+            Path: /api/health
+            Method: GET
+        GetDashboard:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ClearAirHttpApi
+            Path: /api/dashboard
+            Method: GET
+        RefreshReadings:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ClearAirHttpApi
+            Path: /api/refresh
+            Method: POST
+        GenerateAdvisory:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ClearAirHttpApi
+            Path: /api/advisory
+            Method: POST
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Minify: true
+        Target: es2022
+        Sourcemap: true
+        EntryPoints:
+          - src/handlers/dashboardApi.ts
+
+Outputs:
+  ApiBaseUrl:
+    Description: Base URL for API Gateway HTTP API (set as VITE_API_BASE_URL in AWS Amplify).
+    Value: !Sub 'https://${ClearAirHttpApi}.execute-api.${AWS::Region}.amazonaws.com'
+  GroundsTableName:
+    Value: !Ref ClearAirGroundsTable
+  StationsTableName:
+    Value: !Ref ClearAirStationsTable
+  ReadingsTableName:
+    Value: !Ref ClearAirReadingsTable
+  RecommendationsTableName:
+    Value: !Ref ClearAirRecommendationsTable
