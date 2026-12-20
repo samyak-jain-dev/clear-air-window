@@ -87,7 +87,7 @@ describe('dashboardApi Lambda handler', () => {
     expect(parsed.grounds.every((g: { current: { aqi: number | null } }) => g.current.aqi === null)).toBe(true);
   });
 
-  it('returns a deterministic briefing on POST /api/advisory when GEMINI_API_KEY is unset', async () => {
+  it('returns a structured deterministic briefing on POST /api/advisory when GEMINI_API_KEY is unset', async () => {
     const repo = new InMemoryRepository();
     const handler = createDashboardHandler({
       repository: repo,
@@ -98,12 +98,32 @@ describe('dashboardApi Lambda handler', () => {
     const dashboard = JSON.parse(dashboardRes.body);
 
     const advisoryRes = await handler(
-      makeApiEvent('POST', '/api/advisory', undefined, { evaluation: dashboard }),
+      makeApiEvent('POST', '/api/advisory', undefined, { evaluation: dashboard, forceRefresh: true }),
     );
     const advisoryBody = JSON.parse(advisoryRes.body);
 
     expect(advisoryRes.statusCode).toBe(200);
     expect(advisoryBody.source).toBe('deterministic');
     expect(advisoryBody.advisory.length).toBeGreaterThan(20);
+    expect(advisoryBody.briefing.title).toBe("AI Captain's Briefing");
+    expect(advisoryBody.briefing.recommended_ground.name).toBe('Hauz Khas South Turf');
+    expect(Array.isArray(advisoryBody.briefing.safety_advisory)).toBe(true);
+  });
+
+  it('returns 400 on POST /api/advisory for malformed JSON or incomplete payload', async () => {
+    const repo = new InMemoryRepository();
+    const handler = createDashboardHandler({ repository: repo, geminiApiKey: '' });
+
+    const malformed = await handler({
+      requestContext: { http: { method: 'POST', path: '/api/advisory' } },
+      rawPath: '/api/advisory',
+      body: '{invalid json',
+    });
+    expect(malformed.statusCode).toBe(400);
+
+    const incomplete = await handler(
+      makeApiEvent('POST', '/api/advisory', undefined, { evaluation: { evaluatedAt: '2026-12-20T09:00:00Z' } }),
+    );
+    expect(incomplete.statusCode).toBe(400);
   });
 });

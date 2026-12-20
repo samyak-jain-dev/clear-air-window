@@ -26,14 +26,25 @@ export async function refreshLiveDashboard(): Promise<DashboardResponse> {
 
 export async function fetchCaptainAdvisory(
   evaluation: DashboardResponse,
+  options?: { forceRefresh?: boolean },
 ): Promise<AdvisoryResponse> {
   const response = await fetch(buildUrl('/api/advisory'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ evaluation }),
+    body: JSON.stringify({
+      evaluation,
+      forceRefresh: Boolean(options?.forceRefresh),
+    }),
   });
   if (!response.ok) {
-    throw new Error(`Captain briefing request failed with status ${response.status}.`);
+    let serverError = `Captain briefing request failed with status ${response.status}.`;
+    try {
+      const parsed = (await response.json()) as { error?: string };
+      if (parsed.error) serverError = parsed.error;
+    } catch {
+      // Keep default HTTP status message if error body is not JSON.
+    }
+    throw new Error(serverError);
   }
   return (await response.json()) as AdvisoryResponse;
 }

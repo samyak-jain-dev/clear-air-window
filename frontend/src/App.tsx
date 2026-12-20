@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AiCaptainsBriefing } from './components/AiCaptainsBriefing';
 import { CampusMap } from './components/CampusMap';
 import { GroundComparisonGrid } from './components/GroundComparisonGrid';
 import { Header } from './components/Header';
@@ -121,6 +122,8 @@ export function App() {
               data={data}
               onInspectRecommendedGround={handleInspectGround}
             />
+
+            <AiCaptainsBriefing data={data} />
 
             <GroundComparisonGrid
               grounds={data.grounds}
