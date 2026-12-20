@@ -126,4 +126,27 @@ describe('dashboardApi Lambda handler', () => {
     );
     expect(incomplete.statusCode).toBe(400);
   });
+
+  it('serves trained 48-hour ML forecast with backtest and error metrics on GET /api/forecast', async () => {
+    const repo = new InMemoryRepository();
+    const handler = createDashboardHandler({ repository: repo });
+
+    const response = await handler(
+      makeApiEvent('GET', '/api/forecast', {
+        mode: 'demo_stale',
+        groundId: 'hauz-khas-turf',
+        horizon: '48',
+      }),
+    );
+    const body = JSON.parse(response.body);
+
+    expect(response.statusCode).toBe(200);
+    expect(body.status).toBe('ready');
+    expect(body.isDemo).toBe(true);
+    expect(body.groundId).toBe('hauz-khas-turf');
+    expect(body.forecast).toHaveLength(48);
+    expect(body.backtest.length).toBeGreaterThanOrEqual(20);
+    expect(body.metrics.mae).toBeGreaterThanOrEqual(0);
+    expect(body.metrics.rmse).toBeGreaterThanOrEqual(body.metrics.mae);
+  });
 });

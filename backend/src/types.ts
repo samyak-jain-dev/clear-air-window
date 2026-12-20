@@ -50,6 +50,75 @@ export interface StationReadingBundle {
   stationId: string;
   current: AirQualityReading | null;
   hourly: HourlyAirQualityPoint[];
+  historyHourly?: HourlyAirQualityPoint[];
+}
+
+export interface MlModelErrorMetrics {
+  mae: number;
+  rmse: number;
+  mapePercent: number;
+  r2: number;
+  residualStd: number;
+  evaluatedHours: number;
+}
+
+export interface MlBacktestPoint {
+  timestamp: string;
+  actualAqi: number;
+  predictedAqi: number;
+  error: number;
+}
+
+export interface MlForecastPoint {
+  timestamp: string;
+  horizonHour: number;
+  predictedAqi: number;
+  lowerBound: number;
+  upperBound: number;
+  category: AqiCategory;
+  confidencePercent: number;
+  confidenceLevel: ConfidenceLevel;
+  upstreamForecastAqi: number | null;
+}
+
+export interface MlFeatureWeight {
+  feature: string;
+  weight: number;
+}
+
+export interface MlPracticeWindowPick {
+  horizonLabel: 'Next 24h' | 'Next 48h';
+  startTimestamp: string;
+  endTimestamp: string;
+  averagePredictedAqi: number;
+  category: AqiCategory;
+  confidencePercent: number;
+  suitable: boolean;
+}
+
+export interface MlForecastResult {
+  status: 'ready' | 'insufficient_data';
+  reason?: string;
+  groundId: string;
+  groundName: string;
+  stationId: string;
+  stationName: string;
+  isDemo: boolean;
+  source: string;
+  trainedAt: string;
+  horizonHours: 24 | 48;
+  model: {
+    name: string;
+    algorithm: string;
+    trainedSamples: number;
+    validationSamples: number;
+    regularizationLambda: number;
+    topFeatures: MlFeatureWeight[];
+  };
+  metrics: MlModelErrorMetrics | null;
+  backtest: MlBacktestPoint[];
+  forecast: MlForecastPoint[];
+  bestWindows: MlPracticeWindowPick[];
 }
 
 export interface FreshnessAssessment {

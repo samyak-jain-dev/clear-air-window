@@ -78,6 +78,33 @@ function shiftMinutesIso(nowIso: string, minutesAgo: number): string {
   return new Date(Date.parse(nowIso) - minutesAgo * 60_000).toISOString();
 }
 
+function buildDemoHistoricalSeries(
+  nowIso: string,
+  baseAqi: number,
+  amplitude: number,
+  phaseSeed: number,
+): HourlyAirQualityPoint[] {
+  const endMs = Date.parse(nowIso);
+  const points: HourlyAirQualityPoint[] = [];
+  for (let hoursAgo = 144; hoursAgo >= 0; hoursAgo -= 1) {
+    const tsMs = endMs - hoursAgo * 3600_000;
+    const istDate = new Date(tsMs + 5.5 * 3600_000);
+    const hour = istDate.getUTCHours();
+    const diurnal = amplitude * Math.cos(((hour - 6) / 24) * 2 * Math.PI);
+    const weatherWave = Math.sin((hoursAgo + phaseSeed) / 26) * 16;
+    const ripple = (((hoursAgo + phaseSeed) * 5) % 11) - 5;
+    const aqi = Math.max(30, Math.min(440, Math.round(baseAqi + diurnal + weatherWave + ripple)));
+    const iso = `${istDate.toISOString().slice(0, 13)}:00:00+05:30`;
+    points.push({
+      timestamp: iso,
+      aqi,
+      pm25: Math.round(aqi * 0.56),
+      pm10: Math.round(aqi * 0.92),
+    });
+  }
+  return points;
+}
+
 // Clearly labelled demo scenario showing why a stale low reading or distant station must not override fresh local data.
 export function buildDemoStaleScenario(nowIso: string): Record<string, StationReadingBundle> {
   const day = getIstDatePrefix(nowIso);
@@ -95,6 +122,7 @@ export function buildDemoStaleScenario(nowIso: string): Record<string, StationRe
         source,
         isDemo: true,
       },
+      historyHourly: buildDemoHistoricalSeries(shiftMinutesIso(nowIso, 315), 92, 24, 3),
       hourly: buildHourlyCurve(day, {
         6: 82,
         7: 78,
@@ -123,6 +151,7 @@ export function buildDemoStaleScenario(nowIso: string): Record<string, StationRe
         source,
         isDemo: true,
       },
+      historyHourly: buildDemoHistoricalSeries(nowIso, 134, 34, 11),
       hourly: buildHourlyCurve(day, {
         6: 184,
         7: 172,
@@ -151,6 +180,7 @@ export function buildDemoStaleScenario(nowIso: string): Record<string, StationRe
         source,
         isDemo: true,
       },
+      historyHourly: buildDemoHistoricalSeries(nowIso, 122, 28, 19),
       hourly: buildHourlyCurve(day, {
         6: 162,
         7: 154,
@@ -188,6 +218,7 @@ export function buildDemoSevereScenario(nowIso: string): Record<string, StationR
         source,
         isDemo: true,
       },
+      historyHourly: buildDemoHistoricalSeries(nowIso, 320, 42, 5),
       hourly: buildHourlyCurve(day, {
         6: 378,
         7: 362,
@@ -216,6 +247,7 @@ export function buildDemoSevereScenario(nowIso: string): Record<string, StationR
         source,
         isDemo: true,
       },
+      historyHourly: buildDemoHistoricalSeries(nowIso, 294, 38, 13),
       hourly: buildHourlyCurve(day, {
         6: 342,
         7: 328,
@@ -244,6 +276,7 @@ export function buildDemoSevereScenario(nowIso: string): Record<string, StationR
         source,
         isDemo: true,
       },
+      historyHourly: buildDemoHistoricalSeries(shiftMinutesIso(nowIso, 240), 365, 45, 21),
       hourly: buildHourlyCurve(day, {
         6: 410,
         7: 396,

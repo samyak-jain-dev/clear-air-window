@@ -89,6 +89,7 @@ export class LiveAirQualityClient implements AirQualityFetcher {
       stationId: station.stationId,
       current,
       hourly: openMeteo.hourly,
+      historyHourly: openMeteo.historyHourly,
     };
   }
 
@@ -129,21 +130,26 @@ export class LiveAirQualityClient implements AirQualityFetcher {
 
   private async fetchOpenMeteo(
     station: MonitoringStation,
-  ): Promise<{ current: AirQualityReading | null; hourly: HourlyAirQualityPoint[] }> {
+  ): Promise<{
+    current: AirQualityReading | null;
+    hourly: HourlyAirQualityPoint[];
+    historyHourly: HourlyAirQualityPoint[];
+  }> {
     const url = new URL('https://air-quality-api.open-meteo.com/v1/air-quality');
     url.searchParams.set('latitude', String(station.coordinates.lat));
     url.searchParams.set('longitude', String(station.coordinates.lon));
     url.searchParams.set('current', 'pm10,pm2_5,us_aqi');
     url.searchParams.set('hourly', 'pm10,pm2_5,us_aqi');
     url.searchParams.set('timezone', 'Asia/Kolkata');
-    url.searchParams.set('forecast_days', '1');
+    url.searchParams.set('past_days', '7');
+    url.searchParams.set('forecast_days', '2');
 
     try {
       const response = await fetch(url.toString(), {
         signal: AbortSignal.timeout(8000),
       });
       if (!response.ok) {
-        return { current: null, hourly: [] };
+        return { current: null, hourly: [], historyHourly: [] };
       }
 
       const payload = (await response.json()) as OpenMeteoAirQualityResponse;
@@ -170,21 +176,34 @@ export class LiveAirQualityClient implements AirQualityFetcher {
       const pm25s = payload.hourly?.pm2_5 ?? [];
       const pm10s = payload.hourly?.pm10 ?? [];
 
-      const hourly: HourlyAirQualityPoint[] = [];
+      const reportedMs = reportedAt ? Date.parse(reportedAt) : Date.now();
+      const todayPrefix = reportedAt ? reportedAt.slice(0, 10) : new Date().toISOString().slice(0, 10);
+
+      const hourlyToday: HourlyAirQualityPoint[] = [];
+      const historyHourly: HourlyAirQualityPoint[] = [];
+
       for (let i = 0; i < times.length; i += 1) {
         const ts = normalizeIstTimestamp(times[i]);
         if (!ts) continue;
-        hourly.push({
+        const point: HourlyAirQualityPoint = {
           timestamp: ts,
           aqi: toFiniteNumber(aqis[i]),
           pm25: toFiniteNumber(pm25s[i]),
           pm10: toFiniteNumber(pm10s[i]),
-        });
+        };
+
+        const pointMs = Date.parse(ts);
+        if (!Number.isNaN(pointMs) && pointMs <= reportedMs) {
+          historyHourly.push(point);
+        }
+        if (ts.startsWith(todayPrefix) || (!Number.isNaN(pointMs) && pointMs > reportedMs)) {
+          hourlyToday.push(point);
+        }
       }
 
-      return { current, hourly };
+      return { current, hourly: hourlyToday, historyHourly };
     } catch {
-      return { current: null, hourly: [] };
+      return { current: null, hourly: [], historyHourly: [] };
     }
   }
 

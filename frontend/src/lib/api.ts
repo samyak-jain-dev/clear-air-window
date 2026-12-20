@@ -1,4 +1,9 @@
-import type { AdvisoryResponse, DashboardResponse, DataMode } from '../types/dashboard';
+import type {
+  AdvisoryResponse,
+  DashboardResponse,
+  DataMode,
+  MlForecastResponse,
+} from '../types/dashboard';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '';
 
@@ -47,4 +52,21 @@ export async function fetchCaptainAdvisory(
     throw new Error(serverError);
   }
   return (await response.json()) as AdvisoryResponse;
+}
+
+export async function fetchMlForecast(
+  groundId: string,
+  horizonHours: 24 | 48,
+  mode: DataMode,
+): Promise<MlForecastResponse> {
+  const params = new URLSearchParams({
+    groundId,
+    horizon: String(horizonHours),
+    mode,
+  });
+  const response = await fetch(buildUrl(`/api/forecast?${params.toString()}`));
+  if (!response.ok) {
+    throw new Error(`ML forecast request failed with status ${response.status}.`);
+  }
+  return (await response.json()) as MlForecastResponse;
 }

@@ -5,6 +5,7 @@ import {
   DELHI_STATIONS,
 } from '../data/delhiCampus.js';
 import { evaluateGroundsAndWindows } from '../domain/scoring.js';
+import { trainAndForecastAqi } from '../ml/aqiForecaster.js';
 import { generateCaptainAdvisory } from '../services/advisoryService.js';
 import { LiveAirQualityClient, type AirQualityFetcher } from '../services/airQualityClient.js';
 import { createRepositoryFromEnv, type AirQualityRepository } from '../services/repository.js';
@@ -147,6 +148,65 @@ export function createDashboardHandler(deps: DashboardHandlerDeps = {}) {
           weather,
           ...evaluation,
         });
+      }
+
+      if (method === 'GET' && path === '/api/forecast') {
+        const mode = parseMode(event.queryStringParameters?.mode);
+        const nowIso = now();
+        const rawHorizon = Number(event.queryStringParameters?.horizon ?? '48');
+        const horizonHours: 24 | 48 = rawHorizon === 24 ? 24 : 48;
+        const requestedGroundId = event.queryStringParameters?.groundId;
+
+        const ground =
+          DELHI_GROUNDS.find((g) => g.groundId === requestedGroundId) ?? DELHI_GROUNDS[0];
+        const station =
+          DELHI_STATIONS.find((s) => s.stationId === ground.primaryStationId) ?? DELHI_STATIONS[0];
+
+        let historyHourly = [] as NonNullable<
+          ReturnType<typeof buildDemoStaleScenario>[string]['historyHourly']
+        >;
+        let upstreamForecastHourly = [] as ReturnType<
+          typeof buildDemoStaleScenario
+        >[string]['hourly'];
+        let source = station.provider;
+        let isDemo = false;
+
+        if (mode === 'demo_stale' || mode === 'demo_severe') {
+          const demoBundles =
+            mode === 'demo_stale'
+              ? buildDemoStaleScenario(nowIso)
+              : buildDemoSevereScenario(nowIso);
+          const bundle = demoBundles[station.stationId];
+          historyHourly = bundle?.historyHourly ?? [];
+          upstreamForecastHourly = bundle?.hourly ?? [];
+          source = bundle?.current?.source ?? 'DEMO DATA';
+          isDemo = true;
+        } else {
+          const storedReadings = await repository.getLatestReadings();
+          let bundle = storedReadings[station.stationId];
+          if (!bundle || !bundle.historyHourly || bundle.historyHourly.length < 36) {
+            bundle = await fetcher.fetchStationReadings(station);
+            await repository.saveReadingBundle(bundle);
+          }
+          historyHourly = bundle.historyHourly ?? [];
+          upstreamForecastHourly = bundle.hourly ?? [];
+          source = bundle.current?.source ?? 'Open-Meteo Air Quality API (Live)';
+        }
+
+        const forecastResult = trainAndForecastAqi({
+          groundId: ground.groundId,
+          groundName: ground.name,
+          stationId: station.stationId,
+          stationName: station.name,
+          isDemo,
+          source,
+          historyHourly,
+          upstreamForecastHourly,
+          horizonHours,
+          nowIso,
+        });
+
+        return jsonResponse(200, forecastResult);
       }
 
       if (method === 'POST' && path === '/api/refresh') {

@@ -18,6 +18,7 @@ const NAV_ITEMS = [
   { id: 'overview-row', label: 'Overview & Map', short: 'Map' },
   { id: 'metrics-row', label: 'Environment & Trend', short: 'Trend' },
   { id: 'forecast-row', label: 'Forecast & Watchlist', short: 'Watch' },
+  { id: 'ml-forecast', label: 'ML 48h Forecast', short: 'ML' },
   { id: 'captains-briefing', label: "AI Captain's Briefing", short: 'Brief' },
   { id: 'practice-windows', label: 'Practice Windows', short: 'Slots' },
 ];
@@ -45,6 +46,13 @@ function NavIcon({ id }: { id: string }) {
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
           <rect x="3" y="4" width="18" height="16" rx="2" />
           <path d="M3 10h18M9 4v16M15 4v16" />
+        </svg>
+      );
+    case 'ml-forecast':
+      return (
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden="true">
+          <path d="M3 17l5-5 4 3 6-8 3 2" />
+          <path d="M16 7h5v5" />
         </svg>
       );
     case 'captains-briefing':
