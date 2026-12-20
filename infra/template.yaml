@@ -172,6 +172,12 @@ Resources:
             ApiId: !Ref ClearAirHttpApi
             Path: /api/dashboard
             Method: GET
+        GetMlForecast:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ClearAirHttpApi
+            Path: /api/forecast
+            Method: GET
         RefreshReadings:
           Type: HttpApi
           Properties:

@@ -7,6 +7,7 @@ import { GroundsWatchlist } from './components/GroundsWatchlist';
 import { Header } from './components/Header';
 import { HealthTipsCard } from './components/HealthTipsCard';
 import { LiveAqiCard } from './components/LiveAqiCard';
+import { MlForecastPanel } from './components/MlForecastPanel';
 import { SafetyBanner } from './components/SafetyBanner';
 import { SidebarRail } from './components/SidebarRail';
 import { TimeSlotsTable } from './components/TimeSlotsTable';
@@ -173,6 +174,12 @@ export function App() {
                   />
                 </div>
               </div>
+
+              <MlForecastPanel
+                groundId={selectedGround.ground.groundId}
+                groundName={selectedGround.ground.name}
+                mode={mode}
+              />
 
               <AiCaptainsBriefing data={data} />
 

@@ -187,6 +187,7 @@ export class DynamoDbRepository implements AirQualityRepository {
           timestamp,
           current: bundle.current,
           hourly: bundle.hourly,
+          historyHourly: bundle.historyHourly ?? [],
           ttl,
         },
       }),
@@ -234,7 +235,11 @@ export class DynamoDbRepository implements AirQualityRepository {
           }),
         );
         const item = result.Items?.[0] as
-          | { current?: StationReadingBundle['current']; hourly?: StationReadingBundle['hourly'] }
+          | {
+              current?: StationReadingBundle['current'];
+              hourly?: StationReadingBundle['hourly'];
+              historyHourly?: StationReadingBundle['historyHourly'];
+            }
           | undefined;
         return [
           station.stationId,
@@ -242,6 +247,7 @@ export class DynamoDbRepository implements AirQualityRepository {
             stationId: station.stationId,
             current: item?.current ?? null,
             hourly: item?.hourly ?? [],
+            historyHourly: item?.historyHourly ?? [],
           },
         ] as const;
       }),
