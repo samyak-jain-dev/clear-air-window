@@ -1,0 +1,15 @@
+{
+  "name": "clear-air-window",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Campus cricket winter smog air-quality decision dashboard powered by AWS Lambda, DynamoDB, EventBridge, and Amplify.",
+  "scripts": {
+    "install:all": "npm --prefix backend install && npm --prefix frontend install",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "test:backend": "npm --prefix backend test",
+    "build:backend": "npm --prefix backend run build",
+    "build:frontend": "npm --prefix frontend run build",
+    "build": "npm run build:backend && npm run build:frontend"
+  }
+}
