@@ -9,6 +9,8 @@ export function getAqiBadgeStyle(category: AqiCategory | 'Unavailable'): BadgeCo
   switch (category) {
     case 'Good':
       return { fg: 'var(--aqi-good-fg)', bg: 'var(--aqi-good-bg)' };
+    case 'Satisfactory':
+      return { fg: 'var(--aqi-sat-fg)', bg: 'var(--aqi-sat-bg)' };
     case 'Moderate':
       return { fg: 'var(--aqi-mod-fg)', bg: 'var(--aqi-mod-bg)' };
     case 'Poor':

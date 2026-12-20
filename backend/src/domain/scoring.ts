@@ -57,11 +57,63 @@ export function calculateDistanceKm(a: Coordinates, b: Coordinates): number {
   return Math.round(km * 100) / 100;
 }
 
+interface CpcbBreakpoint {
+  cLow: number;
+  cHigh: number;
+  iLow: number;
+  iHigh: number;
+}
+
+// Official Indian CPCB National AQI (NAQI) 24-hour concentration breakpoints (µg/m³).
+const CPCB_PM25_BREAKPOINTS: CpcbBreakpoint[] = [
+  { cLow: 0, cHigh: 30, iLow: 0, iHigh: 50 },
+  { cLow: 30, cHigh: 60, iLow: 51, iHigh: 100 },
+  { cLow: 60, cHigh: 90, iLow: 101, iHigh: 200 },
+  { cLow: 90, cHigh: 120, iLow: 201, iHigh: 300 },
+  { cLow: 120, cHigh: 250, iLow: 301, iHigh: 400 },
+  { cLow: 250, cHigh: 380, iLow: 401, iHigh: 500 },
+];
+
+const CPCB_PM10_BREAKPOINTS: CpcbBreakpoint[] = [
+  { cLow: 0, cHigh: 50, iLow: 0, iHigh: 50 },
+  { cLow: 50, cHigh: 100, iLow: 51, iHigh: 100 },
+  { cLow: 100, cHigh: 250, iLow: 101, iHigh: 200 },
+  { cLow: 250, cHigh: 350, iLow: 201, iHigh: 300 },
+  { cLow: 350, cHigh: 430, iLow: 301, iHigh: 400 },
+  { cLow: 430, cHigh: 510, iLow: 401, iHigh: 500 },
+];
+
+function computeSubIndex(concentration: number, table: CpcbBreakpoint[]): number {
+  const c = Math.max(0, concentration);
+  for (const bp of table) {
+    if (c <= bp.cHigh) {
+      const ratio = (c - bp.cLow) / (bp.cHigh - bp.cLow);
+      return bp.iLow + ratio * (bp.iHigh - bp.iLow);
+    }
+  }
+  const last = table[table.length - 1];
+  const slope = (last.iHigh - last.iLow) / (last.cHigh - last.cLow);
+  return Math.min(500, last.iHigh + (c - last.cHigh) * slope);
+}
+
+export function calculateCpcbNaqi(pm25: number | null, pm10: number | null): number | null {
+  const subIndices: number[] = [];
+  if (typeof pm25 === 'number' && Number.isFinite(pm25) && pm25 >= 0) {
+    subIndices.push(computeSubIndex(pm25, CPCB_PM25_BREAKPOINTS));
+  }
+  if (typeof pm10 === 'number' && Number.isFinite(pm10) && pm10 >= 0) {
+    subIndices.push(computeSubIndex(pm10, CPCB_PM10_BREAKPOINTS));
+  }
+  if (subIndices.length === 0) return null;
+  return Math.round(Math.max(...subIndices));
+}
+
 export function classifyAqi(aqi: number): AqiCategory {
   if (aqi <= 50) return 'Good';
-  if (aqi <= 100) return 'Moderate';
-  if (aqi <= 200) return 'Poor';
-  if (aqi <= 300) return 'Very Poor';
+  if (aqi <= 100) return 'Satisfactory';
+  if (aqi <= 200) return 'Moderate';
+  if (aqi <= 300) return 'Poor';
+  if (aqi <= 400) return 'Very Poor';
   return 'Severe';
 }
 
@@ -217,14 +269,16 @@ function buildSlotEvaluations(
       warning = 'No usable reading for this window.';
     } else if (freshness.status === 'outdated') {
       warning = 'Station data is outdated; do not rely on this AQI.';
+    } else if (avgAqi > 400) {
+      warning = 'Severe air quality (CPCB NAQI > 400). Cancel outdoor practice.';
     } else if (avgAqi > 300) {
-      warning = 'Severe air quality. Cancel outdoor practice.';
+      warning = 'Very Poor air quality (CPCB NAQI 301-400). Move session indoors or cancel.';
     } else if (avgAqi > 200) {
-      warning = 'Very Poor air quality. Move session indoors or cancel.';
+      warning = 'Poor air quality (CPCB NAQI 201-300). Move session indoors or avoid sustained drills.';
     } else if (proximity === 'distant') {
       warning = `Station is ${distanceKm.toFixed(1)} km away; treat as approximate.`;
     } else if (avgAqi > 100) {
-      warning = 'Poor air quality. Shorten high-exertion drills and monitor players.';
+      warning = 'Moderate air quality (CPCB NAQI 101-200). Shorten high-exertion drills and monitor players.';
     }
 
     const suitable =
@@ -353,7 +407,7 @@ function buildRecommendation(
 
   if (best.averageAqi > 100) {
     safetyWarnings.unshift(
-      `Recommended window is in the Poor band (AQI ${best.averageAqi}). Limit sustained sprint conditioning and keep hydration breaks frequent.`,
+      `Recommended window is in the ${best.category} band (CPCB NAQI ${best.averageAqi}). Limit sustained sprint conditioning and keep hydration breaks frequent.`,
     );
   }
 

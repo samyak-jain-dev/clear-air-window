@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  calculateCpcbNaqi,
   calculateDistanceKm,
   classifyAqi,
   classifyFreshness,
@@ -44,16 +45,33 @@ describe('domain air-quality helpers', () => {
     expect(farKm).toBeLessThan(13);
   });
 
-  it('classifies all five required AQI categories accurately', () => {
+  it('classifies all six official Indian CPCB NAQI categories accurately', () => {
     expect(classifyAqi(32)).toBe('Good');
     expect(classifyAqi(50)).toBe('Good');
-    expect(classifyAqi(78)).toBe('Moderate');
-    expect(classifyAqi(100)).toBe('Moderate');
-    expect(classifyAqi(145)).toBe('Poor');
-    expect(classifyAqi(200)).toBe('Poor');
-    expect(classifyAqi(245)).toBe('Very Poor');
-    expect(classifyAqi(300)).toBe('Very Poor');
-    expect(classifyAqi(362)).toBe('Severe');
+    expect(classifyAqi(78)).toBe('Satisfactory');
+    expect(classifyAqi(100)).toBe('Satisfactory');
+    expect(classifyAqi(145)).toBe('Moderate');
+    expect(classifyAqi(200)).toBe('Moderate');
+    expect(classifyAqi(245)).toBe('Poor');
+    expect(classifyAqi(300)).toBe('Poor');
+    expect(classifyAqi(362)).toBe('Very Poor');
+    expect(classifyAqi(400)).toBe('Very Poor');
+    expect(classifyAqi(435)).toBe('Severe');
+  });
+
+  it('calculates official Indian CPCB NAQI from PM2.5 and PM10 sub-indices', () => {
+    expect(calculateCpcbNaqi(30, 50)).toBe(50);
+    expect(calculateCpcbNaqi(60, 100)).toBe(100);
+    expect(calculateCpcbNaqi(90, 200)).toBe(200);
+    expect(calculateCpcbNaqi(120, 250)).toBe(300);
+    expect(calculateCpcbNaqi(250, 350)).toBe(400);
+    expect(calculateCpcbNaqi(300, 400)).toBeGreaterThan(400);
+    // Uses the higher sub-index when PM10 dominates over PM2.5.
+    expect(calculateCpcbNaqi(30, 350)).toBe(300);
+    // Handles single missing pollutant and both missing cleanly.
+    expect(calculateCpcbNaqi(60, null)).toBe(100);
+    expect(calculateCpcbNaqi(null, 250)).toBe(200);
+    expect(calculateCpcbNaqi(null, null)).toBeNull();
   });
 
   it('classifies proximity into nearby, moderate, and distant bands', () => {

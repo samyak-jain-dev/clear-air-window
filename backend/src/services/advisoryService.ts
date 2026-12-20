@@ -365,9 +365,9 @@ export function buildDeterministicBriefing(evaluation: DashboardEvaluation): Cap
     const bestAqi = recommendation.effectiveAqi ?? 'elevated';
     summary = `Winter smog levels exceed AQI 200 across all reliable grounds and forecast windows (lowest-risk window is AQI ${bestAqi}, ${recommendation.category}). ${trendPhrase}${weatherNote}`;
     windowReason =
-      'No suitable outdoor practice window is available today because every reliable time slot stays in the Very Poor or Severe band.';
+      'No suitable outdoor practice window is available today because every reliable time slot stays in the Poor, Very Poor, or Severe CPCB NAQI band (> 200).';
     groundReason =
-      'No outdoor ground is recommended under current Very Poor to Severe smog levels.';
+      'No outdoor ground is recommended while CPCB NAQI stays above 200 (Poor to Severe).';
     safetyAdvisory.push(
       'Move practice indoors (indoor nets, technical drills, or video review) or postpone outdoor conditioning.',
       'Avoid sustained cardiovascular exertion outdoors while AQI remains above 200.',
