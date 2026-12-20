@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   buildDemoSevereScenario,
   buildDemoStaleScenario,
@@ -6,7 +6,12 @@ import {
   DELHI_STATIONS,
 } from '../data/delhiCampus.js';
 import { evaluateGroundsAndWindows } from '../domain/scoring.js';
-import { createInitialAlertState, evaluateAirQualityAlerts } from './alertService.js';
+import {
+  createInitialAlertState,
+  dispatchAlertsToSns,
+  evaluateAirQualityAlerts,
+} from './alertService.js';
+import type { AlertNotifier } from './snsNotifier.js';
 
 const NOW = '2026-12-20T09:00:00+05:30';
 
@@ -70,5 +75,50 @@ describe('Smart Notification & Alert Engine', () => {
 
     const result = evaluateAirQualityAlerts(evalWithSpike, createInitialAlertState(), NOW);
     expect(result.newlyTriggered.some((a) => a.type === 'rapid_worsening')).toBe(true);
+  });
+
+  it('publishes newly triggered alerts via AWS SNS notifier only when emailEnabled is true and marks in_app+sns on success', async () => {
+    const severeEval = evaluateGroundsAndWindows(
+      DELHI_GROUNDS,
+      DELHI_STATIONS,
+      buildDemoSevereScenario(NOW),
+      NOW,
+    );
+    const initial = createInitialAlertState();
+    initial.preferences.emailEnabled = true;
+    initial.preferences.emailAddress = 'captain@college.edu';
+
+    const evaluated = evaluateAirQualityAlerts(severeEval, initial, NOW);
+    const publishAlert = vi.fn().mockResolvedValue(true);
+    const subscribeEmail = vi.fn().mockResolvedValue({
+      subscribed: true,
+      pendingConfirmation: true,
+      message: 'Confirmation email sent.',
+    });
+    const notifier: AlertNotifier = { publishAlert, subscribeEmail };
+
+    const deliveredCount = await dispatchAlertsToSns(
+      evaluated.newlyTriggered,
+      evaluated.state.preferences,
+      notifier,
+    );
+
+    expect(publishAlert).toHaveBeenCalledTimes(evaluated.newlyTriggered.length);
+    expect(deliveredCount).toBe(evaluated.newlyTriggered.length);
+    expect(evaluated.newlyTriggered.every((a) => a.deliveryChannel === 'in_app+sns')).toBe(true);
+
+    // If SNS publish fails, deliveryChannel stays honest as in_app.
+    const failingNotifier: AlertNotifier = {
+      publishAlert: vi.fn().mockResolvedValue(false),
+      subscribeEmail,
+    };
+    const evaluated2 = evaluateAirQualityAlerts(severeEval, initial, NOW);
+    const failedDelivered = await dispatchAlertsToSns(
+      evaluated2.newlyTriggered,
+      evaluated2.state.preferences,
+      failingNotifier,
+    );
+    expect(failedDelivered).toBe(0);
+    expect(evaluated2.newlyTriggered.every((a) => a.deliveryChannel === 'in_app')).toBe(true);
   });
 });

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import type { ThemeMode } from '../hooks/useTheme';
 import { fetchHeatmap } from '../lib/api';
-import { formatTimestamp } from '../lib/aqi';
+import { formatSpatialPointsSummary, formatTimestamp } from '../lib/aqi';
 import type { AqiCategory, DataMode, GroundEvaluation, HeatmapResponse } from '../types/dashboard';
 
 interface CampusMapProps {
@@ -23,10 +23,14 @@ function getPinBackground(category: AqiCategory | 'Unavailable', outdated: boole
     case 'Moderate':
       return '#a16207';
     case 'Poor':
+    case 'Unhealthy for Sensitive Groups':
       return '#c2410c';
     case 'Very Poor':
+    case 'Unhealthy':
+    case 'Very Unhealthy':
       return '#b91c1c';
     case 'Severe':
+    case 'Hazardous':
       return '#86198f';
     default:
       return '#3f3f46';
@@ -312,7 +316,9 @@ export function CampusMap({
             </span>
           </div>
           <span className="font-mono-tabular text-[11px]">
-            {heatmapData ? `${heatmapData.points.length} measured points` : 'Click pins for details'}
+            {heatmapData
+              ? formatSpatialPointsSummary(heatmapData.points, heatmapData.isDemo)
+              : 'Click pins for details'}
           </span>
         </div>
         {heatmapData && (

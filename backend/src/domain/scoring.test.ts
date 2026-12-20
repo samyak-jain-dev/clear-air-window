@@ -4,8 +4,10 @@ import {
   calculateCpcbNaqiDetailed,
   calculateDistanceKm,
   classifyAqi,
+  classifyAqiByStandard,
   classifyFreshness,
   classifyProximity,
+  classifyUsAqi,
   computeConfidence,
   evaluateGroundsAndWindows,
 } from './scoring.js';
@@ -102,6 +104,18 @@ describe('domain air-quality helpers', () => {
     );
     expect(ozoneDominated.dominantPollutant).toBe('O3');
     expect(ozoneDominated.aqi).toBe(300);
+  });
+
+  it('classifies US AQI (WAQI) readings using official US EPA categories instead of CPCB categories', () => {
+    expect(classifyUsAqi(42)).toBe('Good');
+    expect(classifyUsAqi(88)).toBe('Moderate');
+    expect(classifyUsAqi(135)).toBe('Unhealthy for Sensitive Groups');
+    expect(classifyUsAqi(168)).toBe('Unhealthy');
+    expect(classifyUsAqi(240)).toBe('Very Unhealthy');
+    expect(classifyUsAqi(325)).toBe('Hazardous');
+
+    expect(classifyAqiByStandard(168, 'US_AQI_FALLBACK')).toBe('Unhealthy');
+    expect(classifyAqiByStandard(168, 'CPCB_NAQI')).toBe('Moderate');
   });
 
   it('classifies proximity into nearby, moderate, and distant bands', () => {
@@ -404,5 +418,48 @@ describe('evaluateGroundsAndWindows decision rules', () => {
 
     expect(result.recommendation.unsuitable).toBe(true);
     expect(result.recommendation.safetyWarnings.some((w) => w.toLowerCase().includes('indoor'))).toBe(true);
+  });
+
+  it('classifies WAQI US_AQI_FALLBACK readings using US EPA categories and 150 unsuitability limit', () => {
+    const now = '2026-12-20T09:00:00+05:30';
+    const singleGround = [grounds[1]];
+    const singleStation = [stations[1]];
+    const readings: Record<string, StationReadingBundle> = {
+      'station-fresh': {
+        stationId: 'station-fresh',
+        current: {
+          stationId: 'station-fresh',
+          reportedAt: '2026-12-20T08:50:00+05:30',
+          aqi: 168,
+          aqiStandard: 'US_AQI_FALLBACK',
+          aqiStandardLabel: 'US AQI (WAQI physical feed)',
+          observationType: 'physical_station',
+          observationTypeLabel: 'Physical Monitoring Station (WAQI)',
+          pm25: null,
+          pm10: null,
+          source: 'WAQI Physical Station',
+          isDemo: false,
+        },
+        hourly: makeHourlySeries('2026-12-20', {
+          6: 178,
+          7: 174,
+          8: 172,
+          9: 170,
+          10: 168,
+          14: 168,
+          15: 168,
+          16: 170,
+          17: 172,
+          18: 176,
+        }),
+      },
+    };
+
+    const result = evaluateGroundsAndWindows(singleGround, singleStation, readings, now);
+    expect(result.grounds[0].current.category).toBe('Unhealthy');
+    expect(result.recommendation.unsuitable).toBe(true);
+    expect(result.recommendation.category).toBe('Unhealthy');
+    expect(result.recommendation.rationale.some((r) => r.includes('US AQI 150'))).toBe(true);
+    expect(result.recommendation.rationale.some((r) => r.includes('CPCB NAQI'))).toBe(false);
   });
 });

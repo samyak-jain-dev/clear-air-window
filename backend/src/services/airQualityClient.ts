@@ -1,4 +1,4 @@
-import { calculateCpcbNaqiDetailed, classifyAqi } from '../domain/scoring.js';
+import { calculateCpcbNaqiDetailed, classifyAqiByStandard } from '../domain/scoring.js';
 import type {
   AirQualityReading,
   Coordinates,
@@ -227,7 +227,8 @@ export class LiveAirQualityClient implements AirQualityFetcher {
           kind: 'ncr_reference',
           coordinates: pt.coordinates,
           aqi: cpcb.aqi,
-          category: cpcb.aqi !== null ? classifyAqi(cpcb.aqi) : 'Unavailable',
+          category:
+            cpcb.aqi !== null ? classifyAqiByStandard(cpcb.aqi, cpcb.standard) : 'Unavailable',
           pm25,
           pm10,
           aqiStandard: cpcb.standard,

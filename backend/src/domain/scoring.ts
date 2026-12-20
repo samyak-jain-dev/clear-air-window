@@ -212,6 +212,26 @@ export function classifyAqi(aqi: number): AqiCategory {
   return 'Severe';
 }
 
+export function classifyUsAqi(aqi: number): AqiCategory {
+  if (aqi <= 50) return 'Good';
+  if (aqi <= 100) return 'Moderate';
+  if (aqi <= 150) return 'Unhealthy for Sensitive Groups';
+  if (aqi <= 200) return 'Unhealthy';
+  if (aqi <= 300) return 'Very Unhealthy';
+  return 'Hazardous';
+}
+
+export function classifyAqiByStandard(aqi: number, standard?: AqiStandard): AqiCategory {
+  if (standard === 'US_AQI_FALLBACK') {
+    return classifyUsAqi(aqi);
+  }
+  return classifyAqi(aqi);
+}
+
+export function getUnsuitableAqiThreshold(standard?: AqiStandard): number {
+  return standard === 'US_AQI_FALLBACK' ? 150 : 200;
+}
+
 export function classifyProximity(distanceKm: number): ProximityLevel {
   if (distanceKm <= 3.0) return 'nearby';
   if (distanceKm <= 7.0) return 'moderate';
@@ -353,7 +373,9 @@ function buildSlotEvaluations(
         ? averageNumeric(slotPoints.map((p) => p.pm10))
         : groundEval.current.pm10;
 
-    const category = avgAqi !== null ? classifyAqi(avgAqi) : 'Unavailable';
+    const standard = groundEval.current.aqiStandard;
+    const unsuitableLimit = getUnsuitableAqiThreshold(standard);
+    const category = avgAqi !== null ? classifyAqiByStandard(avgAqi, standard) : 'Unavailable';
     const riskScore =
       avgAqi !== null
         ? avgAqi + penalties.distancePenalty + penalties.freshnessPenalty
@@ -364,6 +386,18 @@ function buildSlotEvaluations(
       warning = 'No usable reading for this window.';
     } else if (freshness.status === 'outdated') {
       warning = 'Station data is outdated; do not rely on this AQI.';
+    } else if (standard === 'US_AQI_FALLBACK') {
+      if (avgAqi > 300) {
+        warning = 'Hazardous air quality (US AQI > 300). Cancel outdoor practice.';
+      } else if (avgAqi > 200) {
+        warning = 'Very Unhealthy air quality (US AQI 201-300). Move session indoors.';
+      } else if (avgAqi > 150) {
+        warning = 'Unhealthy air quality (US AQI 151-200). Move session indoors or avoid sustained drills.';
+      } else if (proximity === 'distant') {
+        warning = `Station is ${distanceKm.toFixed(1)} km away; treat as approximate.`;
+      } else if (avgAqi > 100) {
+        warning = 'Unhealthy for Sensitive Groups (US AQI 101-150). Shorten high-exertion drills.';
+      }
     } else if (avgAqi > 400) {
       warning = 'Severe air quality (CPCB NAQI > 400). Cancel outdoor practice.';
     } else if (avgAqi > 300) {
@@ -378,7 +412,7 @@ function buildSlotEvaluations(
 
     const suitable =
       avgAqi !== null &&
-      avgAqi <= 200 &&
+      avgAqi <= unsuitableLimit &&
       freshness.status !== 'outdated' &&
       freshness.status !== 'missing';
 
@@ -453,10 +487,14 @@ function buildRecommendation(
 
   const sorted = [...reliableSlots].sort((a, b) => a.riskScore - b.riskScore);
   const best = sorted[0];
+  const bestGround = grounds.find((g) => g.ground.groundId === best.groundId);
+  const bestStandard: AqiStandard = bestGround?.current.aqiStandard ?? 'CPCB_ESTIMATE';
+  const unsuitableLimit = getUnsuitableAqiThreshold(bestStandard);
+  const standardShortName = bestStandard === 'US_AQI_FALLBACK' ? 'US AQI' : 'CPCB NAQI';
 
-  if (best.averageAqi === null || best.averageAqi > 200) {
+  if (best.averageAqi === null || !best.suitable) {
     safetyWarnings.unshift(
-      `Even the lowest-risk window (${best.groundName}, ${best.label}) is ${best.category} (AQI ${best.averageAqi}). Move practice indoors or cancel outdoor conditioning.`,
+      `Even the lowest-risk window (${best.groundName}, ${best.label}) is ${best.category} (${standardShortName} ${best.averageAqi}). Move practice indoors or cancel outdoor conditioning.`,
     );
     return {
       unsuitable: true,
@@ -469,8 +507,8 @@ function buildRecommendation(
       confidence: best.confidence,
       headline: 'Outdoor practice not recommended today',
       rationale: [
-        `Every reliable ground and time slot exceeds AQI 200 (${best.category} or worse).`,
-        `Lowest-risk option is ${best.groundName} during ${best.label} at AQI ${best.averageAqi}, which remains unsafe for sustained athletic exertion.`,
+        `Every reliable ground and time slot exceeds ${standardShortName} ${unsuitableLimit} (${best.category} or worse).`,
+        `Lowest-risk option is ${best.groundName} during ${best.label} at ${standardShortName} ${best.averageAqi}, which remains unsafe for sustained athletic exertion.`,
         'Consider indoor net drills, fielding technique in a covered hall, or team video review.',
       ],
       safetyWarnings,
@@ -478,7 +516,7 @@ function buildRecommendation(
   }
 
   const rationale: string[] = [
-    `${best.groundName} during ${best.label} achieved the lowest combined risk score (${best.riskScore}), balancing AQI ${best.averageAqi} (${best.category}) against sensor distance (${best.distanceKm.toFixed(1)} km) and data freshness.`,
+    `${best.groundName} during ${best.label} achieved the lowest combined risk score (${best.riskScore}), balancing ${standardShortName} ${best.averageAqi} (${best.category}) against sensor distance (${best.distanceKm.toFixed(1)} km) and data freshness.`,
     `Confidence is ${best.confidence} based on ${best.stationName} (${best.proximity} sensor, ${best.freshnessStatus} feed).`,
   ];
 
@@ -502,7 +540,7 @@ function buildRecommendation(
 
   if (best.averageAqi > 100) {
     safetyWarnings.unshift(
-      `Recommended window is in the ${best.category} band (CPCB NAQI ${best.averageAqi}). Limit sustained sprint conditioning and keep hydration breaks frequent.`,
+      `Recommended window is in the ${best.category} band (${standardShortName} ${best.averageAqi}). Limit sustained sprint conditioning and keep hydration breaks frequent.`,
     );
   }
 
@@ -550,8 +588,10 @@ export function evaluateGroundsAndWindows(
 
     const distancePenalty = DISTANCE_PENALTY[proximity];
     const freshnessPenalty = FRESHNESS_PENALTY[freshness.status];
+    const aqiStandard: AqiStandard = currentReading?.aqiStandard ?? 'CPCB_ESTIMATE';
+    const unsuitableLimit = getUnsuitableAqiThreshold(aqiStandard);
     const aqi = currentReading?.aqi ?? null;
-    const category = aqi !== null ? classifyAqi(aqi) : 'Unavailable';
+    const category = aqi !== null ? classifyAqiByStandard(aqi, aqiStandard) : 'Unavailable';
     const riskScore = aqi !== null ? aqi + distancePenalty + freshnessPenalty : 9999;
 
     const warnings: string[] = [];
@@ -561,7 +601,7 @@ export function evaluateGroundsAndWindows(
         `Monitoring station is ${distanceKm.toFixed(1)} km away. Local ground smog may differ.`,
       );
     }
-    if (aqi !== null && aqi > 200) {
+    if (aqi !== null && aqi > unsuitableLimit) {
       warnings.push(`Air quality is ${category} (AQI ${aqi}). Unsuitable for outdoor cricket practice.`);
     } else if (aqi === null) {
       warnings.push('Current AQI is unavailable from this station.');
@@ -581,7 +621,6 @@ export function evaluateGroundsAndWindows(
         : observationType === 'physical_station'
           ? 'Physical Monitoring Station'
           : 'Model-Based Estimate (Open-Meteo)');
-    const aqiStandard: AqiStandard = currentReading?.aqiStandard ?? 'CPCB_ESTIMATE';
     const aqiStandardLabel =
       currentReading?.aqiStandardLabel ??
       (aqiStandard === 'CPCB_NAQI'

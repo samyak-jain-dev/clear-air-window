@@ -13,8 +13,16 @@ interface LiveAqiCardProps {
   selectedGround: GroundEvaluation;
 }
 
-function getGaugeColor(aqi: number | null): string {
+function getGaugeColor(aqi: number | null, standard: GroundEvaluation['current']['aqiStandard']): string {
   if (aqi === null) return '#64748b';
+  if (standard === 'US_AQI_FALLBACK') {
+    if (aqi <= 50) return '#22c55e';
+    if (aqi <= 100) return '#eab308';
+    if (aqi <= 150) return '#f97316';
+    if (aqi <= 200) return '#ef4444';
+    if (aqi <= 300) return '#a855f7';
+    return '#c026d3';
+  }
   if (aqi <= 50) return '#22c55e';
   if (aqi <= 100) return '#84cc16';
   if (aqi <= 200) return '#eab308';
@@ -36,7 +44,11 @@ export function LiveAqiCard({ data, selectedGround }: LiveAqiCardProps) {
   const radius = 34;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference * (1 - clampedRatio);
-  const gaugeStroke = getGaugeColor(aqi);
+  const gaugeStroke = getGaugeColor(aqi, selectedGround.current.aqiStandard);
+  const scaleHeading =
+    selectedGround.current.aqiStandard === 'US_AQI_FALLBACK'
+      ? 'Live AQI · US AQI'
+      : 'Live AQI · CPCB NAQI';
 
   return (
     <section
@@ -50,7 +62,7 @@ export function LiveAqiCard({ data, selectedGround }: LiveAqiCardProps) {
             className="text-xs font-bold uppercase tracking-wider"
             style={{ color: 'var(--ink-secondary)' }}
           >
-            Live AQI · CPCB NAQI
+            {scaleHeading}
           </h2>
           <span
             className="rounded px-2 py-0.5 text-[11px] font-semibold"

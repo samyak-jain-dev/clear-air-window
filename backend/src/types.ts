@@ -3,13 +3,23 @@ export interface Coordinates {
   lon: number;
 }
 
-export type AqiCategory =
+export type CpcbAqiCategory =
   | 'Good'
   | 'Satisfactory'
   | 'Moderate'
   | 'Poor'
   | 'Very Poor'
   | 'Severe';
+
+export type UsAqiCategory =
+  | 'Good'
+  | 'Moderate'
+  | 'Unhealthy for Sensitive Groups'
+  | 'Unhealthy'
+  | 'Very Unhealthy'
+  | 'Hazardous';
+
+export type AqiCategory = CpcbAqiCategory | UsAqiCategory;
 
 export type AqiStandard = 'CPCB_NAQI' | 'CPCB_ESTIMATE' | 'US_AQI_FALLBACK';
 

@@ -2,6 +2,7 @@ import type {
   AqiCategory,
   ConfidenceLevel,
   FreshnessStatus,
+  HeatmapPoint,
   ObservationType,
 } from '../types/dashboard';
 
@@ -19,10 +20,14 @@ export function getAqiBadgeStyle(category: AqiCategory | 'Unavailable'): BadgeCo
     case 'Moderate':
       return { fg: 'var(--aqi-mod-fg)', bg: 'var(--aqi-mod-bg)' };
     case 'Poor':
+    case 'Unhealthy for Sensitive Groups':
       return { fg: 'var(--aqi-poor-fg)', bg: 'var(--aqi-poor-bg)' };
     case 'Very Poor':
+    case 'Unhealthy':
+    case 'Very Unhealthy':
       return { fg: 'var(--aqi-vpoor-fg)', bg: 'var(--aqi-vpoor-bg)' };
     case 'Severe':
+    case 'Hazardous':
       return { fg: 'var(--aqi-severe-fg)', bg: 'var(--aqi-severe-bg)' };
     default:
       return { fg: 'var(--aqi-unavail-fg)', bg: 'var(--aqi-unavail-bg)' };
@@ -32,20 +37,45 @@ export function getAqiBadgeStyle(category: AqiCategory | 'Unavailable'): BadgeCo
 export function getAqiCategoryGuidance(category: AqiCategory | 'Unavailable'): string {
   switch (category) {
     case 'Good':
-      return '0-50 CPCB NAQI: Minimal impact. Standard outdoor cricket practice.';
+      return '0-50 AQI: Minimal impact. Standard outdoor cricket practice.';
     case 'Satisfactory':
       return '51-100 CPCB NAQI: Minor breathing discomfort for sensitive players.';
     case 'Moderate':
-      return '101-200 CPCB NAQI: Limit prolonged sprints; monitor asthma-prone players.';
+      return 'Moderate AQI: Limit prolonged sprints; monitor asthma-prone players.';
     case 'Poor':
       return '201-300 CPCB NAQI: Breathing discomfort on prolonged exposure; prefer indoor drills.';
     case 'Very Poor':
       return '301-400 CPCB NAQI: Respiratory illness risk; outdoor practice not advised.';
     case 'Severe':
       return '401-500 CPCB NAQI: Affects even healthy athletes; cancel outdoor activity.';
+    case 'Unhealthy for Sensitive Groups':
+      return '101-150 US EPA AQI: Sensitive players should reduce prolonged outdoor exertion.';
+    case 'Unhealthy':
+      return '151-200 US EPA AQI: Everyone may experience health effects; move practice indoors.';
+    case 'Very Unhealthy':
+      return '201-300 US EPA AQI: Health alert; cancel strenuous outdoor cricket drills.';
+    case 'Hazardous':
+      return '301+ US EPA AQI: Emergency air-quality conditions; avoid all outdoor exertion.';
     default:
       return 'No reliable AQI reading available; do not assume safe outdoor air.';
   }
+}
+
+export function formatSpatialPointsSummary(points: HeatmapPoint[], isDemo: boolean): string {
+  const total = points.length;
+  if (total === 0) return 'No location points available';
+  if (isDemo) return `${total} simulated points (Demo)`;
+
+  const physicalCount = points.filter((p) => p.observationType === 'physical_station').length;
+  const modelCount = points.filter((p) => p.observationType === 'model_estimate').length;
+
+  if (physicalCount > 0 && modelCount > 0) {
+    return `${physicalCount} physical station + ${modelCount} model-estimated points`;
+  }
+  if (physicalCount > 0) {
+    return `${physicalCount} physical station points`;
+  }
+  return `${total} model-estimated locations`;
 }
 
 export function getObservationBadgeStyle(type: ObservationType): BadgeColors {

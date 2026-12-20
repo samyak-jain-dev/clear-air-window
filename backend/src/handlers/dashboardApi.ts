@@ -9,9 +9,10 @@ import { classifyAqi, evaluateGroundsAndWindows } from '../domain/scoring.js';
 import { trainAndForecastAqi } from '../ml/aqiForecaster.js';
 import { generateCaptainAdvisory } from '../services/advisoryService.js';
 import { LiveAirQualityClient, type AirQualityFetcher } from '../services/airQualityClient.js';
-import { evaluateAirQualityAlerts } from '../services/alertService.js';
+import { dispatchAlertsToSns, evaluateAirQualityAlerts } from '../services/alertService.js';
 import { computeHistoricalAnalytics } from '../services/analyticsService.js';
 import { createRepositoryFromEnv, type AirQualityRepository } from '../services/repository.js';
+import { createAlertNotifierFromEnv, type AlertNotifier } from '../services/snsNotifier.js';
 import {
   acknowledgeAlertSchema,
   advisoryRequestSchema,
@@ -49,6 +50,7 @@ export interface ApiGatewayResponse {
 export interface DashboardHandlerDeps {
   repository?: AirQualityRepository;
   fetcher?: AirQualityFetcher;
+  notifier?: AlertNotifier | null;
   now?: () => string;
   geminiApiKey?: string;
   allowedOrigin?: string;
@@ -87,6 +89,7 @@ export function createDashboardHandler(deps: DashboardHandlerDeps = {}) {
       waqiToken: process.env.WAQI_API_TOKEN,
     });
   const now = deps.now ?? (() => new Date().toISOString());
+  const notifier = deps.notifier !== undefined ? deps.notifier : createAlertNotifierFromEnv();
   const rateLimiter = deps.rateLimiter ?? new SlidingWindowRateLimiter(120, 60_000);
 
   let ncrHeatmapCache: { expiresAtMs: number; points: HeatmapPoint[] } | null = null;
@@ -221,11 +224,10 @@ export function createDashboardHandler(deps: DashboardHandlerDeps = {}) {
           evaluation = ingested.evaluation;
         }
 
-        // Evaluate live alerts cleanly without polluting state with demo data.
+        // Evaluate live alerts cleanly and publish to AWS SNS when configured & enabled.
         const alertState = await repository.getAlertState();
-        const alertEval = evaluateAirQualityAlerts(evaluation, alertState, nowIso, {
-          snsTopicConfigured: Boolean(process.env.ALERTS_SNS_TOPIC_ARN),
-        });
+        const alertEval = evaluateAirQualityAlerts(evaluation, alertState, nowIso);
+        await dispatchAlertsToSns(alertEval.newlyTriggered, alertEval.state.preferences, notifier);
         await repository.saveAlertState(alertEval.state);
 
         const liveStationCount = evaluation.grounds.filter((g) => g.current.aqi !== null).length;
@@ -432,16 +434,30 @@ export function createDashboardHandler(deps: DashboardHandlerDeps = {}) {
           preferences: parsed.data,
         };
         await repository.saveAlertState(updatedState);
+
+        let snsSubscriptionStatus: string | undefined;
+        if (parsed.data.emailEnabled && parsed.data.emailAddress) {
+          if (notifier) {
+            const subResult = await notifier.subscribeEmail(parsed.data.emailAddress);
+            snsSubscriptionStatus = subResult.message;
+          } else {
+            snsSubscriptionStatus =
+              'Email saved in preferences. Configure ALERTS_SNS_TOPIC_ARN on AWS to activate SNS email delivery.';
+          }
+        }
+
         logStructured('info', 'alert_preferences_updated', {
           aqiThreshold: parsed.data.aqiThreshold,
           rapidSpikeDelta: parsed.data.rapidSpikeDelta,
+          snsConfigured: Boolean(notifier),
         });
 
         return jsonResponse(200, {
           preferences: updatedState.preferences,
           alerts: updatedState.alerts,
           unreadCount: updatedState.alerts.filter((a) => !a.acknowledged).length,
-          snsConfigured: Boolean(process.env.ALERTS_SNS_TOPIC_ARN),
+          snsConfigured: Boolean(notifier),
+          snsSubscriptionStatus,
         });
       }
 
@@ -482,16 +498,12 @@ export function createDashboardHandler(deps: DashboardHandlerDeps = {}) {
         const summary = await runAirQualityIngestion({
           repository,
           fetcher,
+          notifier,
           now,
         });
         ncrHeatmapCache = null;
 
         const alertState = await repository.getAlertState();
-        const alertEval = evaluateAirQualityAlerts(summary.evaluation, alertState, summary.ingestedAt, {
-          snsTopicConfigured: Boolean(process.env.ALERTS_SNS_TOPIC_ARN),
-        });
-        await repository.saveAlertState(alertEval.state);
-
         const weather = fetcher.fetchCampusWeather
           ? await fetcher.fetchCampusWeather(DELHI_GROUNDS[0].coordinates)
           : null;
@@ -500,7 +512,7 @@ export function createDashboardHandler(deps: DashboardHandlerDeps = {}) {
           isDemo: false,
           refreshedAt: summary.ingestedAt,
           liveStationCount: summary.stationsWithCurrentData,
-          newlyTriggeredAlerts: alertEval.newlyTriggered.length,
+          unreadAlerts: alertState.alerts.filter((a) => !a.acknowledged).length,
           weather,
           ...summary.evaluation,
         });
