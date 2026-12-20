@@ -1,0 +1,165 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+:root {
+  --bg-canvas: #f7f6f2;
+  --bg-surface: #ffffff;
+  --bg-subtle: #efece4;
+  --border-default: #d6d3c9;
+  --border-strong: #9b978b;
+  --ink-primary: #14211d;
+  --ink-secondary: #47544f;
+  --accent-bg: #165b43;
+  --accent-bg-hover: #104634;
+  --accent-ink: #ffffff;
+  --accent-text: #165b43;
+  --accent-soft: #e6f4ec;
+  --focus-ring: #165b43;
+  --shadow-verdict: 0 2px 12px rgba(20, 33, 29, 0.06);
+
+  --aqi-good-fg: #0f5132;
+  --aqi-good-bg: #e6f4ec;
+  --aqi-mod-fg: #6e4b00;
+  --aqi-mod-bg: #fef6dc;
+  --aqi-poor-fg: #8c3d00;
+  --aqi-poor-bg: #fff0e2;
+  --aqi-vpoor-fg: #8f1d24;
+  --aqi-vpoor-bg: #fdecec;
+  --aqi-severe-fg: #5c1436;
+  --aqi-severe-bg: #f9e6f0;
+  --aqi-unavail-fg: #47544f;
+  --aqi-unavail-bg: #efece4;
+
+  --chart-grid: #d6d3c9;
+  --chart-axis: #47544f;
+  --chart-line-primary: #165b43;
+  --chart-line-secondary: #8c3d00;
+  --chart-danger-line: #8f1d24;
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #0f1614;
+  --bg-surface: #16201d;
+  --bg-subtle: #1e2b27;
+  --border-default: #2e403a;
+  --border-strong: #536e65;
+  --ink-primary: #eef3f0;
+  --ink-secondary: #a9b8b1;
+  --accent-bg: #52d1a0;
+  --accent-bg-hover: #6ee0b4;
+  --accent-ink: #0f1614;
+  --accent-text: #6ee0b4;
+  --accent-soft: #132a20;
+  --focus-ring: #6ee0b4;
+  --shadow-verdict: 0 2px 16px rgba(0, 0, 0, 0.35);
+
+  --aqi-good-fg: #7ce3b4;
+  --aqi-good-bg: #132a20;
+  --aqi-mod-fg: #f7d06b;
+  --aqi-mod-bg: #2b2310;
+  --aqi-poor-fg: #ffb070;
+  --aqi-poor-bg: #2f1b0e;
+  --aqi-vpoor-fg: #ff949b;
+  --aqi-vpoor-bg: #331417;
+  --aqi-severe-fg: #f4a3cb;
+  --aqi-severe-bg: #2e1222;
+  --aqi-unavail-fg: #a9b8b1;
+  --aqi-unavail-bg: #1e2b27;
+
+  --chart-grid: #2e403a;
+  --chart-axis: #a9b8b1;
+  --chart-line-primary: #6ee0b4;
+  --chart-line-secondary: #ffb070;
+  --chart-danger-line: #ff949b;
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100dvh;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    overflow-x: clip;
+  }
+
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+.font-mono-tabular {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  z-index: 60;
+  padding: 0.75rem 1rem;
+  background: var(--accent-bg);
+  color: var(--accent-ink);
+  font-weight: 600;
+  border-radius: 0 0 8px 0;
+}
+
+.skip-link:focus {
+  left: 0;
+}
+
+/* Keep Leaflet map popups legible in both light and dark modes. */
+.leaflet-container {
+  font-family: "DM Sans", sans-serif;
+  z-index: 1;
+}
+
+[data-theme="dark"] .leaflet-tile-pane {
+  filter: brightness(0.78) contrast(1.08) saturate(0.85);
+}
+
+[data-theme="dark"] .leaflet-popup-content-wrapper,
+[data-theme="dark"] .leaflet-popup-tip {
+  background: var(--bg-surface);
+  color: var(--ink-primary);
+  border: 1px solid var(--border-default);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

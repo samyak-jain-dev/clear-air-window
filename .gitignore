@@ -28,3 +28,4 @@ backend/.local-data/
 # OS & editor artifacts
 .DS_Store
 *.log
+*.tsbuildinfo
