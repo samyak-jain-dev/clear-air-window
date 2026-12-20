@@ -1,0 +1,460 @@
+import type {
+  AqiCategory,
+  ConfidenceLevel,
+  Coordinates,
+  CricketGround,
+  DashboardEvaluation,
+  FreshnessAssessment,
+  FreshnessStatus,
+  GroundEvaluation,
+  HourlyAirQualityPoint,
+  MonitoringStation,
+  PracticeRecommendation,
+  PracticeSlotDefinition,
+  PracticeSlotEvaluation,
+  ProximityLevel,
+  StationReadingBundle,
+} from '../types.js';
+
+export const PRACTICE_SLOTS: PracticeSlotDefinition[] = [
+  { slotId: 'morning', label: 'Morning (06:30 - 08:30)', startHour: 6, endHour: 8 },
+  { slotId: 'mid_morning', label: 'Mid-Morning (09:00 - 11:00)', startHour: 9, endHour: 11 },
+  { slotId: 'afternoon', label: 'Afternoon (14:00 - 16:00)', startHour: 14, endHour: 15 },
+  { slotId: 'late_afternoon', label: 'Late Afternoon (16:30 - 18:30)', startHour: 16, endHour: 18 },
+];
+
+const DISTANCE_PENALTY: Record<ProximityLevel, number> = {
+  nearby: 0,
+  moderate: 18,
+  distant: 45,
+};
+
+// Large penalty prevents outdated readings with artificially low AQI from beating fresh stations.
+const FRESHNESS_PENALTY: Record<FreshnessStatus, number> = {
+  fresh: 0,
+  aging: 25,
+  outdated: 120,
+  missing: 999,
+};
+
+const EARTH_RADIUS_KM = 6371;
+
+function toRadians(degrees: number): number {
+  return (degrees * Math.PI) / 180;
+}
+
+export function calculateDistanceKm(a: Coordinates, b: Coordinates): number {
+  const dLat = toRadians(b.lat - a.lat);
+  const dLon = toRadians(b.lon - a.lon);
+  const lat1 = toRadians(a.lat);
+  const lat2 = toRadians(b.lat);
+
+  const h =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+
+  const km = 2 * EARTH_RADIUS_KM * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+  return Math.round(km * 100) / 100;
+}
+
+export function classifyAqi(aqi: number): AqiCategory {
+  if (aqi <= 50) return 'Good';
+  if (aqi <= 100) return 'Moderate';
+  if (aqi <= 200) return 'Poor';
+  if (aqi <= 300) return 'Very Poor';
+  return 'Severe';
+}
+
+export function classifyProximity(distanceKm: number): ProximityLevel {
+  if (distanceKm <= 3.0) return 'nearby';
+  if (distanceKm <= 7.0) return 'moderate';
+  return 'distant';
+}
+
+export function formatProximityLabel(proximity: ProximityLevel, distanceKm: number): string {
+  const rounded = distanceKm.toFixed(1);
+  if (proximity === 'nearby') return `Nearby (${rounded} km)`;
+  if (proximity === 'moderate') return `Moderate distance (${rounded} km)`;
+  return `Distant (${rounded} km)`;
+}
+
+export function classifyFreshness(reportedAtIso: string | null, nowIso: string): FreshnessAssessment {
+  if (!reportedAtIso) {
+    return {
+      status: 'missing',
+      ageMinutes: null,
+      label: 'No timestamp',
+      warning: 'Monitoring station has no recent report. Do not assume safe air quality.',
+    };
+  }
+
+  const reportedMs = Date.parse(reportedAtIso);
+  const nowMs = Date.parse(nowIso);
+  if (Number.isNaN(reportedMs) || Number.isNaN(nowMs)) {
+    return {
+      status: 'missing',
+      ageMinutes: null,
+      label: 'Invalid timestamp',
+      warning: 'Station timestamp could not be parsed. Treat reading as unavailable.',
+    };
+  }
+
+  const ageMinutes = Math.max(0, Math.round((nowMs - reportedMs) / 60000));
+
+  if (ageMinutes <= 60) {
+    return {
+      status: 'fresh',
+      ageMinutes,
+      label: ageMinutes <= 1 ? 'Just updated' : `${ageMinutes} min ago`,
+      warning: null,
+    };
+  }
+
+  const hours = (ageMinutes / 60).toFixed(1);
+  if (ageMinutes <= 180) {
+    return {
+      status: 'aging',
+      ageMinutes,
+      label: `${hours} hours ago`,
+      warning: `Reading is ${hours} hours old; verify again before high-intensity drills.`,
+    };
+  }
+
+  return {
+    status: 'outdated',
+    ageMinutes,
+    label: `${hours} hours ago (Outdated)`,
+    warning: `Reading is outdated (${hours} hours old) and must not be treated as current air quality.`,
+  };
+}
+
+export function computeConfidence(
+  proximity: ProximityLevel,
+  freshness: FreshnessStatus,
+): ConfidenceLevel {
+  if (freshness === 'missing' || freshness === 'outdated' || proximity === 'distant') {
+    return 'Low';
+  }
+  if (proximity === 'nearby' && freshness === 'fresh') {
+    return 'High';
+  }
+  return 'Medium';
+}
+
+function buildConfidenceReason(
+  confidence: ConfidenceLevel,
+  proximity: ProximityLevel,
+  freshness: FreshnessAssessment,
+  distanceKm: number,
+): string {
+  if (freshness.status === 'missing') {
+    return 'Low confidence: station data is currently missing.';
+  }
+  if (freshness.status === 'outdated') {
+    return `Low confidence: reading is ${freshness.label.toLowerCase()} and cannot represent current smog.`;
+  }
+  if (proximity === 'distant') {
+    return `Low confidence: station is ${distanceKm.toFixed(1)} km away, so ground-level smog may differ.`;
+  }
+  if (confidence === 'High') {
+    return `High confidence: nearby sensor (${distanceKm.toFixed(1)} km) updated ${freshness.label.toLowerCase()}.`;
+  }
+  if (proximity === 'moderate') {
+    return `Medium confidence: station is ${distanceKm.toFixed(1)} km away with ${freshness.status} data.`;
+  }
+  return `Medium confidence: nearby sensor (${distanceKm.toFixed(1)} km), but data is ${freshness.label.toLowerCase()}.`;
+}
+
+// Parse wall-clock hour directly from ISO timestamps so slot grouping stays local to Delhi NCR.
+function extractLocalHour(isoTimestamp: string): number | null {
+  const match = /T(\d{2}):/.exec(isoTimestamp);
+  if (!match) return null;
+  const hour = Number(match[1]);
+  return Number.isInteger(hour) && hour >= 0 && hour <= 23 ? hour : null;
+}
+
+function averageNumeric(values: Array<number | null>): number | null {
+  const valid = values.filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  if (valid.length === 0) return null;
+  const sum = valid.reduce((acc, value) => acc + value, 0);
+  return Math.round(sum / valid.length);
+}
+
+function buildSlotEvaluations(
+  groundEval: GroundEvaluation,
+  hourly: HourlyAirQualityPoint[],
+): PracticeSlotEvaluation[] {
+  const { ground, station, distanceKm, proximity, freshness, confidence, penalties } = groundEval;
+
+  return PRACTICE_SLOTS.map((slot) => {
+    const slotPoints = hourly.filter((point) => {
+      const hour = extractLocalHour(point.timestamp);
+      return hour !== null && hour >= slot.startHour && hour <= slot.endHour;
+    });
+
+    const avgAqi =
+      slotPoints.length > 0
+        ? averageNumeric(slotPoints.map((p) => p.aqi))
+        : groundEval.current.aqi;
+    const avgPm25 =
+      slotPoints.length > 0
+        ? averageNumeric(slotPoints.map((p) => p.pm25))
+        : groundEval.current.pm25;
+    const avgPm10 =
+      slotPoints.length > 0
+        ? averageNumeric(slotPoints.map((p) => p.pm10))
+        : groundEval.current.pm10;
+
+    const category = avgAqi !== null ? classifyAqi(avgAqi) : 'Unavailable';
+    const riskScore =
+      avgAqi !== null
+        ? avgAqi + penalties.distancePenalty + penalties.freshnessPenalty
+        : 9999;
+
+    let warning: string | null = null;
+    if (freshness.status === 'missing' || avgAqi === null) {
+      warning = 'No usable reading for this window.';
+    } else if (freshness.status === 'outdated') {
+      warning = 'Station data is outdated; do not rely on this AQI.';
+    } else if (avgAqi > 300) {
+      warning = 'Severe air quality. Cancel outdoor practice.';
+    } else if (avgAqi > 200) {
+      warning = 'Very Poor air quality. Move session indoors or cancel.';
+    } else if (proximity === 'distant') {
+      warning = `Station is ${distanceKm.toFixed(1)} km away; treat as approximate.`;
+    } else if (avgAqi > 100) {
+      warning = 'Poor air quality. Shorten high-exertion drills and monitor players.';
+    }
+
+    const suitable =
+      avgAqi !== null &&
+      avgAqi <= 200 &&
+      freshness.status !== 'outdated' &&
+      freshness.status !== 'missing';
+
+    return {
+      slotId: slot.slotId,
+      label: slot.label,
+      groundId: ground.groundId,
+      groundName: ground.name,
+      stationName: station.name,
+      averageAqi: avgAqi,
+      averagePm25: avgPm25,
+      averagePm10: avgPm10,
+      category,
+      distanceKm,
+      proximity,
+      freshnessStatus: freshness.status,
+      confidence,
+      riskScore,
+      suitable,
+      warning,
+    };
+  });
+}
+
+function buildRecommendation(
+  grounds: GroundEvaluation[],
+  timeSlots: PracticeSlotEvaluation[],
+): PracticeRecommendation {
+  const safetyWarnings: string[] = [];
+
+  for (const ground of grounds) {
+    if (ground.freshness.status === 'outdated') {
+      safetyWarnings.push(
+        `${ground.ground.name} (${ground.station.name}) has an outdated reading (${ground.freshness.label}) and was excluded from reliable current picks.`,
+      );
+    } else if (ground.freshness.status === 'missing') {
+      safetyWarnings.push(
+        `${ground.ground.name} (${ground.station.name}) is missing current sensor readings.`,
+      );
+    } else if (ground.proximity === 'distant') {
+      safetyWarnings.push(
+        `${ground.ground.name} relies on a distant station (${ground.distanceKm.toFixed(1)} km away), reducing confidence.`,
+      );
+    }
+  }
+
+  const reliableSlots = timeSlots.filter(
+    (s) => s.averageAqi !== null && s.freshnessStatus !== 'outdated' && s.freshnessStatus !== 'missing',
+  );
+
+  if (reliableSlots.length === 0) {
+    safetyWarnings.unshift(
+      'No monitoring station has fresh air-quality readings right now. Delay outdoor cricket practice or move drills indoors until fresh data arrives.',
+    );
+    return {
+      unsuitable: true,
+      recommendedGroundId: null,
+      recommendedGroundName: null,
+      recommendedSlotId: null,
+      recommendedSlotLabel: null,
+      effectiveAqi: null,
+      category: 'Unavailable',
+      confidence: 'Low',
+      headline: 'No reliable practice window available',
+      rationale: [
+        'All linked monitoring stations are either outdated (>3 hours old) or missing readings.',
+        'Clear Air Window never recommends a ground based on stale readings.',
+      ],
+      safetyWarnings,
+    };
+  }
+
+  const sorted = [...reliableSlots].sort((a, b) => a.riskScore - b.riskScore);
+  const best = sorted[0];
+
+  if (best.averageAqi === null || best.averageAqi > 200) {
+    safetyWarnings.unshift(
+      `Even the lowest-risk window (${best.groundName}, ${best.label}) is ${best.category} (AQI ${best.averageAqi}). Move practice indoors or cancel outdoor conditioning.`,
+    );
+    return {
+      unsuitable: true,
+      recommendedGroundId: best.groundId,
+      recommendedGroundName: best.groundName,
+      recommendedSlotId: best.slotId,
+      recommendedSlotLabel: best.label,
+      effectiveAqi: best.averageAqi,
+      category: best.category,
+      confidence: best.confidence,
+      headline: 'Outdoor practice not recommended today',
+      rationale: [
+        `Every reliable ground and time slot exceeds AQI 200 (${best.category} or worse).`,
+        `Lowest-risk option is ${best.groundName} during ${best.label} at AQI ${best.averageAqi}, which remains unsafe for sustained athletic exertion.`,
+        'Consider indoor net drills, fielding technique in a covered hall, or team video review.',
+      ],
+      safetyWarnings,
+    };
+  }
+
+  const rationale: string[] = [
+    `${best.groundName} during ${best.label} achieved the lowest combined risk score (${best.riskScore}), balancing AQI ${best.averageAqi} (${best.category}) against sensor distance (${best.distanceKm.toFixed(1)} km) and data freshness.`,
+    `Confidence is ${best.confidence} based on ${best.stationName} (${best.proximity} sensor, ${best.freshnessStatus} feed).`,
+  ];
+
+  const staleOrDistantLower = grounds.find(
+    (g) =>
+      g.ground.groundId !== best.groundId &&
+      g.current.aqi !== null &&
+      best.averageAqi !== null &&
+      g.current.aqi < best.averageAqi &&
+      (g.freshness.status === 'outdated' || g.proximity === 'distant'),
+  );
+  if (staleOrDistantLower) {
+    const reason =
+      staleOrDistantLower.freshness.status === 'outdated'
+        ? `its reading is outdated (${staleOrDistantLower.freshness.label})`
+        : `its sensor is distant (${staleOrDistantLower.distanceKm.toFixed(1)} km away)`;
+    rationale.push(
+      `Skipped ${staleOrDistantLower.ground.name} despite a lower raw AQI (${staleOrDistantLower.current.aqi}) because ${reason}.`,
+    );
+  }
+
+  if (best.averageAqi > 100) {
+    safetyWarnings.unshift(
+      `Recommended window is in the Poor band (AQI ${best.averageAqi}). Limit sustained sprint conditioning and keep hydration breaks frequent.`,
+    );
+  }
+
+  return {
+    unsuitable: false,
+    recommendedGroundId: best.groundId,
+    recommendedGroundName: best.groundName,
+    recommendedSlotId: best.slotId,
+    recommendedSlotLabel: best.label,
+    effectiveAqi: best.averageAqi,
+    category: best.category,
+    confidence: best.confidence,
+    headline: `Practice at ${best.groundName} during ${best.label}`,
+    rationale,
+    safetyWarnings,
+  };
+}
+
+export function evaluateGroundsAndWindows(
+  grounds: CricketGround[],
+  stations: MonitoringStation[],
+  readingsByStation: Record<string, StationReadingBundle>,
+  nowIso: string,
+): DashboardEvaluation {
+  const stationMap = new Map(stations.map((s) => [s.stationId, s]));
+
+  const evaluatedGrounds: GroundEvaluation[] = grounds.map((ground) => {
+    const station = stationMap.get(ground.primaryStationId) ?? {
+      stationId: ground.primaryStationId,
+      name: 'Unlinked Station',
+      provider: 'Unknown',
+      coordinates: ground.coordinates,
+    };
+
+    const bundle = readingsByStation[station.stationId];
+    const currentReading = bundle?.current ?? null;
+    const hourly = bundle?.hourly ?? [];
+
+    const distanceKm = calculateDistanceKm(ground.coordinates, station.coordinates);
+    const proximity = classifyProximity(distanceKm);
+    const proximityLabel = formatProximityLabel(proximity, distanceKm);
+    const freshness = classifyFreshness(currentReading?.reportedAt ?? null, nowIso);
+    const confidence = computeConfidence(proximity, freshness.status);
+    const confidenceReason = buildConfidenceReason(confidence, proximity, freshness, distanceKm);
+
+    const distancePenalty = DISTANCE_PENALTY[proximity];
+    const freshnessPenalty = FRESHNESS_PENALTY[freshness.status];
+    const aqi = currentReading?.aqi ?? null;
+    const category = aqi !== null ? classifyAqi(aqi) : 'Unavailable';
+    const riskScore = aqi !== null ? aqi + distancePenalty + freshnessPenalty : 9999;
+
+    const warnings: string[] = [];
+    if (freshness.warning) warnings.push(freshness.warning);
+    if (proximity === 'distant') {
+      warnings.push(
+        `Monitoring station is ${distanceKm.toFixed(1)} km away. Local ground smog may differ.`,
+      );
+    }
+    if (aqi !== null && aqi > 200) {
+      warnings.push(`Air quality is ${category} (AQI ${aqi}). Unsuitable for outdoor cricket practice.`);
+    } else if (aqi === null) {
+      warnings.push('Current AQI is unavailable from this station.');
+    }
+
+    return {
+      ground,
+      station,
+      distanceKm,
+      proximity,
+      proximityLabel,
+      current: {
+        aqi,
+        pm25: currentReading?.pm25 ?? null,
+        pm10: currentReading?.pm10 ?? null,
+        category,
+        reportedAt: currentReading?.reportedAt ?? null,
+        source: currentReading?.source ?? station.provider,
+        isDemo: currentReading?.isDemo ?? false,
+      },
+      freshness,
+      confidence,
+      confidenceReason,
+      riskScore,
+      penalties: {
+        distancePenalty,
+        freshnessPenalty,
+      },
+      warnings,
+      hourlyTrend: hourly,
+    };
+  });
+
+  const timeSlots = evaluatedGrounds.flatMap((groundEval) =>
+    buildSlotEvaluations(groundEval, groundEval.hourlyTrend),
+  );
+
+  const recommendation = buildRecommendation(evaluatedGrounds, timeSlots);
+
+  return {
+    evaluatedAt: nowIso,
+    grounds: evaluatedGrounds,
+    timeSlots,
+    recommendation,
+  };
+}
