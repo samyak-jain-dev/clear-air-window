@@ -1,0 +1,174 @@
+import type {
+  AirQualityReading,
+  HourlyAirQualityPoint,
+  MonitoringStation,
+  StationReadingBundle,
+} from '../types.js';
+
+export interface AirQualityFetcher {
+  fetchStationReadings(station: MonitoringStation): Promise<StationReadingBundle>;
+}
+
+interface OpenMeteoAirQualityResponse {
+  current?: {
+    time?: string;
+    pm10?: number | null;
+    pm2_5?: number | null;
+    us_aqi?: number | null;
+  };
+  hourly?: {
+    time?: string[];
+    pm10?: Array<number | null>;
+    pm2_5?: Array<number | null>;
+    us_aqi?: Array<number | null>;
+  };
+}
+
+interface WaqiFeedResponse {
+  status?: string;
+  data?: {
+    aqi?: number | string;
+    iaqi?: {
+      pm25?: { v?: number };
+      pm10?: { v?: number };
+    };
+    time?: {
+      iso?: string;
+    };
+    city?: {
+      name?: string;
+    };
+  };
+}
+
+function toFiniteNumber(value: unknown): number | null {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.round(value);
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) return Math.round(parsed);
+  }
+  return null;
+}
+
+// Open-Meteo returns local timestamps without an offset when timezone=Asia/Kolkata is requested.
+function normalizeIstTimestamp(rawTime: string | undefined): string | null {
+  if (!rawTime) return null;
+  if (/[zZ]|[+-]\d{2}:\d{2}$/.test(rawTime)) {
+    return rawTime;
+  }
+  return `${rawTime}:00+05:30`;
+}
+
+export class LiveAirQualityClient implements AirQualityFetcher {
+  private readonly waqiToken?: string;
+
+  constructor(options?: { waqiToken?: string }) {
+    this.waqiToken = options?.waqiToken?.trim() || undefined;
+  }
+
+  async fetchStationReadings(station: MonitoringStation): Promise<StationReadingBundle> {
+    const openMeteo = await this.fetchOpenMeteo(station);
+    const waqiCurrent = this.waqiToken ? await this.fetchWaqiCurrent(station) : null;
+
+    const current = waqiCurrent ?? openMeteo.current;
+    return {
+      stationId: station.stationId,
+      current,
+      hourly: openMeteo.hourly,
+    };
+  }
+
+  private async fetchOpenMeteo(
+    station: MonitoringStation,
+  ): Promise<{ current: AirQualityReading | null; hourly: HourlyAirQualityPoint[] }> {
+    const url = new URL('https://air-quality-api.open-meteo.com/v1/air-quality');
+    url.searchParams.set('latitude', String(station.coordinates.lat));
+    url.searchParams.set('longitude', String(station.coordinates.lon));
+    url.searchParams.set('current', 'pm10,pm2_5,us_aqi');
+    url.searchParams.set('hourly', 'pm10,pm2_5,us_aqi');
+    url.searchParams.set('timezone', 'Asia/Kolkata');
+    url.searchParams.set('forecast_days', '1');
+
+    try {
+      const response = await fetch(url.toString(), {
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) {
+        return { current: null, hourly: [] };
+      }
+
+      const payload = (await response.json()) as OpenMeteoAirQualityResponse;
+      const reportedAt = normalizeIstTimestamp(payload.current?.time);
+      const aqi = toFiniteNumber(payload.current?.us_aqi);
+      const pm25 = toFiniteNumber(payload.current?.pm2_5);
+      const pm10 = toFiniteNumber(payload.current?.pm10);
+
+      const current: AirQualityReading | null =
+        reportedAt && aqi !== null
+          ? {
+              stationId: station.stationId,
+              reportedAt,
+              aqi,
+              pm25,
+              pm10,
+              source: 'Open-Meteo Air Quality API (Live)',
+              isDemo: false,
+            }
+          : null;
+
+      const times = payload.hourly?.time ?? [];
+      const aqis = payload.hourly?.us_aqi ?? [];
+      const pm25s = payload.hourly?.pm2_5 ?? [];
+      const pm10s = payload.hourly?.pm10 ?? [];
+
+      const hourly: HourlyAirQualityPoint[] = [];
+      for (let i = 0; i < times.length; i += 1) {
+        const ts = normalizeIstTimestamp(times[i]);
+        if (!ts) continue;
+        hourly.push({
+          timestamp: ts,
+          aqi: toFiniteNumber(aqis[i]),
+          pm25: toFiniteNumber(pm25s[i]),
+          pm10: toFiniteNumber(pm10s[i]),
+        });
+      }
+
+      return { current, hourly };
+    } catch {
+      return { current: null, hourly: [] };
+    }
+  }
+
+  private async fetchWaqiCurrent(station: MonitoringStation): Promise<AirQualityReading | null> {
+    if (!this.waqiToken) return null;
+
+    const endpoint = `https://api.waqi.info/feed/geo:${station.coordinates.lat};${station.coordinates.lon}/?token=${encodeURIComponent(this.waqiToken)}`;
+    try {
+      const response = await fetch(endpoint, {
+        signal: AbortSignal.timeout(6000),
+      });
+      if (!response.ok) return null;
+
+      const payload = (await response.json()) as WaqiFeedResponse;
+      if (payload.status !== 'ok' || !payload.data) return null;
+
+      const aqi = toFiniteNumber(payload.data.aqi);
+      const reportedAt = payload.data.time?.iso ?? null;
+      if (aqi === null || !reportedAt) return null;
+
+      return {
+        stationId: station.stationId,
+        reportedAt,
+        aqi,
+        pm25: toFiniteNumber(payload.data.iaqi?.pm25?.v),
+        pm10: toFiniteNumber(payload.data.iaqi?.pm10?.v),
+        source: `WAQI Live Station (${payload.data.city?.name ?? station.name})`,
+        isDemo: false,
+      };
+    } catch {
+      return null;
+    }
+  }
+}
