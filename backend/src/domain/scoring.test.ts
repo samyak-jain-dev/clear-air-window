@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  calculateCpcbNaqi,
+  calculateCpcbNaqiDetailed,
   calculateDistanceKm,
   classifyAqi,
   classifyFreshness,
@@ -44,16 +46,62 @@ describe('domain air-quality helpers', () => {
     expect(farKm).toBeLessThan(13);
   });
 
-  it('classifies all five required AQI categories accurately', () => {
+  it('classifies all six official Indian CPCB NAQI categories accurately', () => {
     expect(classifyAqi(32)).toBe('Good');
     expect(classifyAqi(50)).toBe('Good');
-    expect(classifyAqi(78)).toBe('Moderate');
-    expect(classifyAqi(100)).toBe('Moderate');
-    expect(classifyAqi(145)).toBe('Poor');
-    expect(classifyAqi(200)).toBe('Poor');
-    expect(classifyAqi(245)).toBe('Very Poor');
-    expect(classifyAqi(300)).toBe('Very Poor');
-    expect(classifyAqi(362)).toBe('Severe');
+    expect(classifyAqi(78)).toBe('Satisfactory');
+    expect(classifyAqi(100)).toBe('Satisfactory');
+    expect(classifyAqi(145)).toBe('Moderate');
+    expect(classifyAqi(200)).toBe('Moderate');
+    expect(classifyAqi(245)).toBe('Poor');
+    expect(classifyAqi(300)).toBe('Poor');
+    expect(classifyAqi(362)).toBe('Very Poor');
+    expect(classifyAqi(400)).toBe('Very Poor');
+    expect(classifyAqi(435)).toBe('Severe');
+  });
+
+  it('calculates official Indian CPCB NAQI from PM2.5 and PM10 sub-indices', () => {
+    expect(calculateCpcbNaqi(30, 50)).toBe(50);
+    expect(calculateCpcbNaqi(60, 100)).toBe(100);
+    expect(calculateCpcbNaqi(90, 200)).toBe(200);
+    expect(calculateCpcbNaqi(120, 250)).toBe(300);
+    expect(calculateCpcbNaqi(250, 350)).toBe(400);
+    expect(calculateCpcbNaqi(300, 400)).toBeGreaterThan(400);
+    // Uses the higher sub-index when PM10 dominates over PM2.5.
+    expect(calculateCpcbNaqi(30, 350)).toBe(300);
+    // Handles single missing pollutant and both missing cleanly.
+    expect(calculateCpcbNaqi(60, null)).toBe(100);
+    expect(calculateCpcbNaqi(null, 250)).toBe(200);
+    expect(calculateCpcbNaqi(null, null)).toBeNull();
+  });
+
+  it('distinguishes official 24h/8h CPCB NAQI from hourly estimates and US AQI fallback', () => {
+    const official = calculateCpcbNaqiDetailed(
+      { pm25: 90, pm10: 180, no2: 45, so2: 15, o3: 110, coMg: 1.5 },
+      { isRollingWindowAverage: true },
+    );
+    expect(official.standard).toBe('CPCB_NAQI');
+    expect(official.aqi).toBe(200);
+    expect(official.dominantPollutant).toBe('PM2.5');
+    expect(official.pollutantCount).toBe(6);
+
+    const hourlyOnly = calculateCpcbNaqiDetailed(
+      { pm25: 90, pm10: 180 },
+      { isRollingWindowAverage: false },
+    );
+    expect(hourlyOnly.standard).toBe('CPCB_ESTIMATE');
+
+    const fallback = calculateCpcbNaqiDetailed({}, { fallbackUsAqi: 142 });
+    expect(fallback.standard).toBe('US_AQI_FALLBACK');
+    expect(fallback.aqi).toBe(142);
+
+    // Supports O3 (8h) and CO (8h mg/m3) dominating when particulates are low.
+    const ozoneDominated = calculateCpcbNaqiDetailed(
+      { pm25: 20, pm10: 35, o3: 208, coMg: 0.8 },
+      { isRollingWindowAverage: true },
+    );
+    expect(ozoneDominated.dominantPollutant).toBe('O3');
+    expect(ozoneDominated.aqi).toBe(300);
   });
 
   it('classifies proximity into nearby, moderate, and distant bands', () => {

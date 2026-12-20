@@ -1,13 +1,13 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Clear Air Window backend (EventBridge, Lambda, API Gateway HTTP API, DynamoDB)
+Description: Clear Air Window backend (EventBridge, Lambda, API Gateway HTTP API, DynamoDB, optional SNS alerts)
 
 Parameters:
   WaqiApiToken:
     Type: String
     Default: ''
     NoEcho: true
-    Description: Optional WAQI API token for live ground-station AQI enrichment.
+    Description: Optional WAQI API token for physical ground-station observations.
   GeminiApiKey:
     Type: String
     Default: ''
@@ -15,8 +15,14 @@ Parameters:
     Description: Optional Google AI Studio API key used server-side for Captain Practice Briefings.
   AllowedOrigin:
     Type: String
-    Default: '*'
-    Description: Allowed CORS origin (set to your AWS Amplify domain in production).
+    Default: 'https://main.replace-with-your-app.amplifyapp.com'
+    Description: Exact allowed CORS origin (set to your AWS Amplify domain; wildcard * is disallowed in production).
+  ReadingsTtlDays:
+    Type: Number
+    Default: 90
+    MinValue: 7
+    MaxValue: 365
+    Description: Number of days to retain historical air-quality snapshots in DynamoDB for analytics.
   IngestScheduleExpression:
     Type: String
     Default: 'rate(30 minutes)'
@@ -31,11 +37,16 @@ Globals:
       - arm64
     Environment:
       Variables:
+        NODE_ENV: production
         DATA_STORE_MODE: dynamodb
+        ALLOWED_ORIGIN: !Ref AllowedOrigin
+        READINGS_TTL_DAYS: !Ref ReadingsTtlDays
         DYNAMODB_GROUNDS_TABLE: !Ref ClearAirGroundsTable
         DYNAMODB_STATIONS_TABLE: !Ref ClearAirStationsTable
         DYNAMODB_READINGS_TABLE: !Ref ClearAirReadingsTable
         DYNAMODB_RECOMMENDATIONS_TABLE: !Ref ClearAirRecommendationsTable
+        DYNAMODB_ALERTS_TABLE: !Ref ClearAirAlertsTable
+        ALERTS_SNS_TOPIC_ARN: !Ref AlertsSnsTopic
         WAQI_API_TOKEN: !Ref WaqiApiToken
         GEMINI_API_KEY: !Ref GeminiApiKey
 
@@ -99,9 +110,30 @@ Resources:
         - AttributeName: generatedAt
           KeyType: RANGE
 
+  ClearAirAlertsTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${AWS::StackName}-Alerts'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: alertBucketId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: alertBucketId
+          KeyType: HASH
+
+  AlertsSnsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${AWS::StackName}-air-quality-alerts'
+      DisplayName: Clear Air Window Alerts
+
   ClearAirHttpApi:
     Type: AWS::Serverless::HttpApi
     Properties:
+      DefaultRouteSettings:
+        ThrottlingBurstLimit: 50
+        ThrottlingRateLimit: 25
       CorsConfiguration:
         AllowOrigins:
           - !Ref AllowedOrigin
@@ -110,6 +142,7 @@ Resources:
         AllowMethods:
           - GET
           - POST
+          - PUT
           - OPTIONS
 
   IngestAirQualityFunction:
@@ -117,7 +150,7 @@ Resources:
     Properties:
       CodeUri: ../backend
       Handler: dist/handlers/ingestAirQuality.handler
-      Description: Scheduled EventBridge job fetching air quality, validating readings, and storing recommendations.
+      Description: Scheduled EventBridge job fetching air quality, validating readings, evaluating alerts, and storing recommendations.
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref ClearAirGroundsTable
@@ -127,13 +160,17 @@ Resources:
             TableName: !Ref ClearAirReadingsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref ClearAirRecommendationsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ClearAirAlertsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertsSnsTopic.TopicName
       Events:
         PeriodicAirQualityCollection:
           Type: Schedule
           Properties:
             Schedule: !Ref IngestScheduleExpression
             Name: !Sub '${AWS::StackName}-air-quality-poll'
-            Description: Collect fresh air-quality readings for Delhi NCR campus stations.
+            Description: Collect fresh air-quality readings for Delhi NCR campus grounds.
             Enabled: true
     Metadata:
       BuildMethod: esbuild
@@ -149,7 +186,7 @@ Resources:
     Properties:
       CodeUri: ../backend
       Handler: dist/handlers/dashboardApi.handler
-      Description: HTTP API serving ground comparisons, time-slot recommendations, manual refresh, and captain briefings.
+      Description: HTTP API serving dashboard evaluations, spatial heatmap, historical analytics, ML 48h forecast, alerts, and captain briefings.
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref ClearAirGroundsTable
@@ -159,6 +196,10 @@ Resources:
             TableName: !Ref ClearAirReadingsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref ClearAirRecommendationsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref ClearAirAlertsTable
+        - SNSPublishMessagePolicy:
+            TopicName: !GetAtt AlertsSnsTopic.TopicName
       Events:
         HealthCheck:
           Type: HttpApi
@@ -172,6 +213,42 @@ Resources:
             ApiId: !Ref ClearAirHttpApi
             Path: /api/dashboard
             Method: GET
+        GetHeatmap:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ClearAirHttpApi
+            Path: /api/heatmap
+            Method: GET
+        GetMlForecast:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ClearAirHttpApi
+            Path: /api/forecast
+            Method: GET
+        GetHistoricalAnalytics:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ClearAirHttpApi
+            Path: /api/analytics
+            Method: GET
+        GetAlerts:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ClearAirHttpApi
+            Path: /api/alerts
+            Method: GET
+        UpdateAlertPreferences:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ClearAirHttpApi
+            Path: /api/alerts/preferences
+            Method: PUT
+        AcknowledgeAlerts:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref ClearAirHttpApi
+            Path: /api/alerts/acknowledge
+            Method: POST
         RefreshReadings:
           Type: HttpApi
           Properties:
@@ -205,3 +282,7 @@ Outputs:
     Value: !Ref ClearAirReadingsTable
   RecommendationsTableName:
     Value: !Ref ClearAirRecommendationsTable
+  AlertsTableName:
+    Value: !Ref ClearAirAlertsTable
+  AlertsSnsTopicArn:
+    Value: !Ref AlertsSnsTopic

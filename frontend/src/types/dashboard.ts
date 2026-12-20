@@ -3,7 +3,17 @@ export interface Coordinates {
   lon: number;
 }
 
-export type AqiCategory = 'Good' | 'Moderate' | 'Poor' | 'Very Poor' | 'Severe';
+export type AqiCategory =
+  | 'Good'
+  | 'Satisfactory'
+  | 'Moderate'
+  | 'Poor'
+  | 'Very Poor'
+  | 'Severe';
+
+export type AqiStandard = 'CPCB_NAQI' | 'CPCB_ESTIMATE' | 'US_AQI_FALLBACK';
+
+export type ObservationType = 'physical_station' | 'model_estimate' | 'forecast' | 'demo';
 
 export type ProximityLevel = 'nearby' | 'moderate' | 'distant';
 
@@ -27,6 +37,7 @@ export interface MonitoringStation {
   name: string;
   provider: string;
   coordinates: Coordinates;
+  isPhysicalStation?: boolean;
 }
 
 export interface HourlyAirQualityPoint {
@@ -34,6 +45,14 @@ export interface HourlyAirQualityPoint {
   aqi: number | null;
   pm25: number | null;
   pm10: number | null;
+  no2?: number | null;
+  so2?: number | null;
+  o3?: number | null;
+  coMg?: number | null;
+  temperatureC?: number | null;
+  humidityPercent?: number | null;
+  windSpeedKmh?: number | null;
+  isForecast?: boolean;
 }
 
 export interface FreshnessAssessment {
@@ -53,6 +72,15 @@ export interface GroundEvaluation {
     aqi: number | null;
     pm25: number | null;
     pm10: number | null;
+    no2: number | null;
+    so2: number | null;
+    o3: number | null;
+    coMg: number | null;
+    aqiStandard: AqiStandard;
+    aqiStandardLabel: string;
+    dominantPollutant: string | null;
+    observationType: ObservationType;
+    observationTypeLabel: string;
     category: AqiCategory | 'Unavailable';
     reportedAt: string | null;
     source: string;
@@ -169,4 +197,195 @@ export interface AdvisoryResponse {
   generatedAt: string;
   cached: boolean;
   fallbackReason?: string;
+}
+
+export interface HeatmapPoint {
+  pointId: string;
+  name: string;
+  area: string;
+  kind: 'campus_ground' | 'ncr_reference';
+  coordinates: Coordinates;
+  aqi: number | null;
+  category: AqiCategory | 'Unavailable';
+  pm25: number | null;
+  pm10: number | null;
+  aqiStandard: AqiStandard;
+  aqiStandardLabel: string;
+  observationType: ObservationType;
+  observationTypeLabel: string;
+  source: string;
+  reportedAt: string | null;
+  isDemo: boolean;
+}
+
+export interface HeatmapResponse {
+  mode: DataMode;
+  isDemo: boolean;
+  generatedAt: string;
+  spatialCoverageNote: string;
+  points: HeatmapPoint[];
+}
+
+export interface AlertPreferences {
+  aqiThreshold: number;
+  rapidSpikeDelta: number;
+  notifySlotChanges: boolean;
+  emailEnabled: boolean;
+  emailAddress: string;
+  cooldownMinutes: number;
+}
+
+export interface AirQualityAlert {
+  alertId: string;
+  dedupeKey: string;
+  type: 'threshold_exceeded' | 'slot_safety_changed' | 'rapid_worsening';
+  severity: 'info' | 'warning' | 'critical';
+  title: string;
+  message: string;
+  groundId: string | null;
+  groundName: string | null;
+  aqi: number | null;
+  triggeredAt: string;
+  acknowledged: boolean;
+  deliveryChannel: 'in_app' | 'in_app+sns';
+}
+
+export interface AlertsResponse {
+  preferences: AlertPreferences;
+  alerts: AirQualityAlert[];
+  unreadCount: number;
+  snsConfigured: boolean;
+}
+
+export interface HistoricalDailyPoint {
+  date: string;
+  avgAqi: number;
+  maxAqi: number;
+  minAqi: number;
+  avgPm25: number | null;
+  sampleCount: number;
+}
+
+export interface HistoricalLocationSummary {
+  groundId: string;
+  groundName: string;
+  stationName: string;
+  avgAqi: number | null;
+  avgPm25: number | null;
+  pctHoursSuitable: number;
+  sampleCount: number;
+  observationTypeLabel: string;
+}
+
+export interface TimeOfDayPatternPoint {
+  slotId: string;
+  label: string;
+  avgAqi: number | null;
+  avgPm25: number | null;
+  sampleCount: number;
+}
+
+export interface HistoricalAnalyticsResponse {
+  range: 'daily' | 'weekly';
+  isDemo: boolean;
+  generatedAt: string;
+  retentionDays: number;
+  observationTypeLabel: string;
+  dataRangeStart: string | null;
+  dataRangeEnd: string | null;
+  totalObservations: number;
+  dailySeries: HistoricalDailyPoint[];
+  locationComparison: HistoricalLocationSummary[];
+  timeOfDayPattern: TimeOfDayPatternPoint[];
+  safestPeriod: {
+    label: string;
+    avgAqi: number;
+    category: AqiCategory;
+  } | null;
+  mostPollutedPeriod: {
+    label: string;
+    avgAqi: number;
+    category: AqiCategory;
+  } | null;
+  note: string;
+}
+
+export interface MlModelErrorMetrics {
+  mae: number;
+  rmse: number;
+  mapePercent: number;
+  r2: number;
+  residualStd: number;
+  evaluatedHours: number;
+}
+
+export interface MlBaselineComparison {
+  baselineName: string;
+  mae: number;
+  rmse: number;
+  maeImprovementPercent: number;
+  rmseImprovementPercent: number;
+}
+
+export interface MlBacktestPoint {
+  timestamp: string;
+  actualAqi: number;
+  predictedAqi: number;
+  baselinePersistenceAqi: number;
+  error: number;
+}
+
+export interface MlForecastPoint {
+  timestamp: string;
+  horizonHour: number;
+  predictedAqi: number;
+  lowerBound: number;
+  upperBound: number;
+  category: AqiCategory;
+  confidencePercent: number;
+  confidenceLevel: ConfidenceLevel;
+  upstreamForecastAqi: number | null;
+}
+
+export interface MlFeatureWeight {
+  feature: string;
+  weight: number;
+}
+
+export interface MlPracticeWindowPick {
+  horizonLabel: 'Next 24h' | 'Next 48h';
+  startTimestamp: string;
+  endTimestamp: string;
+  averagePredictedAqi: number;
+  category: AqiCategory;
+  confidencePercent: number;
+  suitable: boolean;
+}
+
+export interface MlForecastResponse {
+  status: 'ready' | 'insufficient_data';
+  reason?: string;
+  groundId: string;
+  groundName: string;
+  stationId: string;
+  stationName: string;
+  isDemo: boolean;
+  source: string;
+  observationTypeLabel: string;
+  trainedAt: string;
+  horizonHours: 24 | 48;
+  model: {
+    name: string;
+    algorithm: string;
+    usesWeatherFeatures: boolean;
+    trainedSamples: number;
+    validationSamples: number;
+    regularizationLambda: number;
+    topFeatures: MlFeatureWeight[];
+  };
+  metrics: MlModelErrorMetrics | null;
+  baselines: MlBaselineComparison[];
+  backtest: MlBacktestPoint[];
+  forecast: MlForecastPoint[];
+  bestWindows: MlPracticeWindowPick[];
 }
