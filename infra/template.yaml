@@ -149,7 +149,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ../backend
-      Handler: dist/handlers/ingestAirQuality.handler
+      Handler: ingestAirQuality.handler
       Description: Scheduled EventBridge job fetching air quality, validating readings, evaluating alerts, and storing recommendations.
       Policies:
         - DynamoDBCrudPolicy:
@@ -185,7 +185,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       CodeUri: ../backend
-      Handler: dist/handlers/dashboardApi.handler
+      Handler: dashboardApi.handler
       Description: HTTP API serving dashboard evaluations, spatial heatmap, historical analytics, ML 48h forecast, alerts, and captain briefings.
       Policies:
         - DynamoDBCrudPolicy:
