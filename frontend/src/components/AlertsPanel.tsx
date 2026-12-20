@@ -43,7 +43,9 @@ export function AlertsPanel({ refreshSignal }: AlertsPanelProps) {
       const updated = await updateAlertPreferences(draftPrefs);
       setData(updated);
       setDraftPrefs(updated.preferences);
-      setSaveMessage('Alert thresholds and preferences saved.');
+      setSaveMessage(
+        updated.snsSubscriptionStatus ?? 'Alert thresholds and preferences saved.',
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save alert preferences.');
     } finally {

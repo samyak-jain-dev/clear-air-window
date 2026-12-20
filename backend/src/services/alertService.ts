@@ -5,6 +5,7 @@ import type {
   DashboardEvaluation,
   GroundEvaluation,
 } from '../types.js';
+import type { AlertNotifier } from './snsNotifier.js';
 
 export interface AlertStoreState {
   preferences: AlertPreferences;
@@ -77,14 +78,13 @@ export function evaluateAirQualityAlerts(
   evaluation: DashboardEvaluation,
   currentState: AlertStoreState,
   nowIso: string,
-  options?: { snsTopicConfigured?: boolean },
 ): AlertEvaluationOutput {
   const prefs = currentState.preferences;
   const nowMs = Date.parse(nowIso) || Date.now();
   const existing = [...currentState.alerts];
   const newlyTriggered: AirQualityAlert[] = [];
-  const deliveryChannel: 'in_app' | 'in_app+sns' =
-    prefs.emailEnabled && Boolean(options?.snsTopicConfigured) ? 'in_app+sns' : 'in_app';
+  // Default honestly to in_app; only upgraded to in_app+sns after real SNS PublishCommand succeeds.
+  const deliveryChannel: 'in_app' | 'in_app+sns' = 'in_app';
 
   const maybePush = (candidate: Omit<AirQualityAlert, 'alertId' | 'triggeredAt' | 'acknowledged' | 'deliveryChannel'>) => {
     if (isDuplicateWithinCooldown(existing, candidate.dedupeKey, nowMs, prefs.cooldownMinutes)) {
@@ -184,4 +184,24 @@ export function evaluateAirQualityAlerts(
     },
     newlyTriggered,
   };
+}
+
+export async function dispatchAlertsToSns(
+  alerts: AirQualityAlert[],
+  preferences: AlertPreferences,
+  notifier: AlertNotifier | null,
+): Promise<number> {
+  if (!notifier || !preferences.emailEnabled || alerts.length === 0) {
+    return 0;
+  }
+
+  let delivered = 0;
+  for (const alert of alerts) {
+    const ok = await notifier.publishAlert(alert);
+    if (ok) {
+      alert.deliveryChannel = 'in_app+sns';
+      delivered += 1;
+    }
+  }
+  return delivered;
 }

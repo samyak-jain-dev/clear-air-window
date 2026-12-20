@@ -200,6 +200,11 @@ Resources:
             TableName: !Ref ClearAirAlertsTable
         - SNSPublishMessagePolicy:
             TopicName: !GetAtt AlertsSnsTopic.TopicName
+        - Statement:
+            - Effect: Allow
+              Action:
+                - sns:Subscribe
+              Resource: !Ref AlertsSnsTopic
       Events:
         HealthCheck:
           Type: HttpApi

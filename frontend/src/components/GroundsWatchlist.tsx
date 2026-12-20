@@ -23,10 +23,14 @@ function getBarColor(category: AqiCategory | 'Unavailable', outdated: boolean): 
     case 'Moderate':
       return 'var(--aqi-mod-solid)';
     case 'Poor':
+    case 'Unhealthy for Sensitive Groups':
       return 'var(--aqi-poor-solid)';
     case 'Very Poor':
+    case 'Unhealthy':
+    case 'Very Unhealthy':
       return 'var(--aqi-vpoor-solid)';
     case 'Severe':
+    case 'Hazardous':
       return 'var(--aqi-severe-solid)';
     default:
       return '#64748b';

@@ -1,13 +1,15 @@
 import { DELHI_GROUNDS, DELHI_STATIONS } from '../data/delhiCampus.js';
 import { evaluateGroundsAndWindows } from '../domain/scoring.js';
 import { LiveAirQualityClient, type AirQualityFetcher } from '../services/airQualityClient.js';
-import { evaluateAirQualityAlerts } from '../services/alertService.js';
+import { dispatchAlertsToSns, evaluateAirQualityAlerts } from '../services/alertService.js';
 import { createRepositoryFromEnv, type AirQualityRepository } from '../services/repository.js';
+import { createAlertNotifierFromEnv, type AlertNotifier } from '../services/snsNotifier.js';
 import type { DashboardEvaluation, StationReadingBundle } from '../types.js';
 
 export interface IngestDependencies {
   repository?: AirQualityRepository;
   fetcher?: AirQualityFetcher;
+  notifier?: AlertNotifier | null;
   now?: () => string;
 }
 
@@ -53,9 +55,9 @@ export async function runAirQualityIngestion(
   await repository.saveRecommendation(evaluation.recommendation, nowIso);
 
   const alertState = await repository.getAlertState();
-  const alertEval = evaluateAirQualityAlerts(evaluation, alertState, nowIso, {
-    snsTopicConfigured: Boolean(process.env.ALERTS_SNS_TOPIC_ARN),
-  });
+  const alertEval = evaluateAirQualityAlerts(evaluation, alertState, nowIso);
+  const notifier = deps.notifier !== undefined ? deps.notifier : createAlertNotifierFromEnv();
+  await dispatchAlertsToSns(alertEval.newlyTriggered, alertEval.state.preferences, notifier);
   await repository.saveAlertState(alertEval.state);
 
   const stationsWithCurrentData = bundles.filter((b) => b.current !== null).length;
